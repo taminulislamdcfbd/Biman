@@ -72,59 +72,62 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
+          import xml.etree.ElementTree as ET
+
+          ANDROID_NS = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", ANDROID_NS)
 
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
-          text = manifest_path.read_text(encoding="utf-8")
+          tree = ET.parse(manifest_path)
+          root = tree.getroot()
 
-          # Add hardware acceleration, largeHeap for 3D WebGL textures, and cleartext fallback
-          app_attrs = []
-          if 'android:hardwareAccelerated=' not in text:
-              app_attrs.append('android:hardwareAccelerated="true"')
-          if 'android:largeHeap=' not in text:
-              app_attrs.append('android:largeHeap="true"')
-          if 'android:usesCleartextTraffic=' not in text:
-              app_attrs.append('android:usesCleartextTraffic="true"')
-          if app_attrs:
-              text = text.replace('<application', '<application\n        ' + '\n        '.join(app_attrs), 1)
+          def a(name: str) -> str:
+              return f"{{{ANDROID_NS}}}{name}"
 
-          # Force wide landscape orientation and singleTask resume for stable WebView lifecycle
-          if 'android:screenOrientation=' not in text:
-              text = text.replace(
-                  '<activity',
-                  '<activity\n            android:screenOrientation="sensorLandscape"\n            android:launchMode="singleTask"',
-                  1
-              )
-          else:
-              text = re.sub(
-                  r'android:screenOrientation="[^"]*"',
-                  'android:screenOrientation="sensorLandscape"',
-                  text,
-                  count=1
-              )
-              if 'android:launchMode=' not in text:
-                  text = text.replace('<activity', '<activity\n            android:launchMode="singleTask"', 1)
-              else:
-                  text = re.sub(r'android:launchMode="[^"]*"', 'android:launchMode="singleTask"', text, count=1)
+          # Ensure hardware acceleration, largeHeap for 3D WebGL, and cleartext traffic fallback
+          app = root.find("application")
+          if app is None:
+              raise RuntimeError("Missing <application> element in AndroidManifest.xml")
+          app.set(a("hardwareAccelerated"), "true")
+          app.set(a("largeHeap"), "true")
+          app.set(a("usesCleartextTraffic"), "true")
 
-          # Ensure INTERNET permission and WebView package visibility queries (Android 11+)
-          if 'android.permission.INTERNET' not in text:
-              text = text.replace(
-                  '<application',
-                  '<uses-permission android:name="android.permission.INTERNET" />\n    <application',
-                  1
-              )
-          if '<queries>' not in text:
-              queries_xml = (
-                  '<queries>\n'
-                  '        <package android:name="com.google.android.webview" />\n'
-                  '        <package android:name="com.android.chrome" />\n'
-                  '    </queries>\n    '
-              )
-              text = text.replace('<application', queries_xml + '<application', 1)
+          # Force wide landscape orientation and singleTask resume without duplicate attributes
+          activity = app.find("activity")
+          if activity is None:
+              raise RuntimeError("Missing <activity> element in AndroidManifest.xml")
+          activity.set(a("screenOrientation"), "sensorLandscape")
+          activity.set(a("launchMode"), "singleTask")
 
-          manifest_path.write_text(text, encoding="utf-8")
-          print("Patched AndroidManifest.xml successfully.")
+          # Ensure INTERNET permission exists once
+          has_internet = any(
+              el.attrib.get(a("name")) == "android.permission.INTERNET"
+              for el in root.findall("uses-permission")
+          )
+          if not has_internet:
+              perm = ET.Element("uses-permission", {a("name"): "android.permission.INTERNET"})
+              root.append(perm)
+
+          # Ensure WebView package visibility queries (Android 11+)
+          queries = root.find("queries")
+          if queries is None:
+              queries = ET.Element("queries")
+              root.insert(0, queries)
+          existing_pkgs = {el.attrib.get(a("name")) for el in queries.findall("package")}
+          for pkg in ("com.google.android.webview", "com.android.chrome"):
+              if pkg not in existing_pkgs:
+                  queries.append(ET.Element("package", {a("name"): pkg}))
+
+          ET.indent(tree, space="    ")
+          tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
+          # Verify written XML parses cleanly before Gradle runs
+          ET.parse(manifest_path)
+          print("Patched & validated AndroidManifest.xml:")
+          print(manifest_path.read_text(encoding="utf-8"))
+          PY
+
+          python3 - <<'PY'
+          from pathlib import Path
 
           # Keep screen awake & immersive sticky fullscreen safely inside MainActivity.java
           java_files = list(Path("android/app/src/main/java").rglob("MainActivity.java"))
