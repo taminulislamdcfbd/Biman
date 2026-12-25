@@ -390,9 +390,17 @@ export function createFuselageSkinTexture(
   ctx.fillStyle = baseColor;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle aluminum/composite panel lines & rivets
-  ctx.strokeStyle = isMilitary ? 'rgba(0,0,0,0.22)' : 'rgba(60,72,82,0.12)';
-  ctx.lineWidth = 1.2;
+  // Smooth aerodynamic crown-to-belly ambient lighting gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, 'rgba(255,255,255,0.16)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0)');
+  grad.addColorStop(1, 'rgba(18,24,30,0.2)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Crisp aerospace aluminum/composite panel seams
+  ctx.strokeStyle = isMilitary ? 'rgba(0,0,0,0.25)' : 'rgba(55,68,80,0.14)';
+  ctx.lineWidth = 1.1;
   for (let x = 0; x < w; x += 64) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -406,27 +414,58 @@ export function createFuselageSkinTexture(
     ctx.stroke();
   }
 
-  if (isMilitary) {
-    // Subtle weathering streaks for authentic Air Force finish
-    ctx.fillStyle = 'rgba(0,0,0,0.06)';
-    for (let i = 0; i < 65; i++) {
-      ctx.fillRect(Math.random() * w, Math.random() * h, 14 + Math.random() * 60, 2);
+  // Subtle rivet rows along longitudinal panel seams
+  ctx.fillStyle = isMilitary ? 'rgba(0,0,0,0.18)' : 'rgba(65,78,90,0.14)';
+  for (let y = 64; y < h; y += 64) {
+    for (let x = 8; x < w; x += 16) {
+      ctx.fillRect(x, y - 3, 1.5, 1.5);
+      ctx.fillRect(x, y + 2, 1.5, 1.5);
     }
-  } else {
-    // Bangladesh aviation inspired cheatline & passenger window row
-    ctx.fillStyle = cheatlineColor;
-    ctx.fillRect(0, h * 0.49, w, h * 0.08);
-    ctx.fillStyle = accentColor;
-    ctx.fillRect(0, h * 0.47, w, h * 0.022);
+  }
 
-    // Realistic oval passenger windows along both flanks
-    for (let x = 160; x < w - 160; x += 22) {
+  if (isMilitary) {
+    // Subtle weathering & airflow streaks for authentic Air Force finish
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    for (let i = 0; i < 95; i++) {
+      ctx.fillRect((i * 73) % w, (i * 41) % h, 16 + ((i * 19) % 64), 1.8);
+    }
+    ctx.fillStyle = 'rgba(214, 51, 63, 0.72)';
+    ctx.fillRect(w * 0.62, h * 0.45, 28, 28);
+    ctx.fillStyle = 'rgba(10, 122, 88, 0.78)';
+    ctx.beginPath();
+    ctx.arc(w * 0.62 + 14, h * 0.45 + 14, 14, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Crisp Bangladesh aviation cheatlines & nose radome rim
+    ctx.fillStyle = cheatlineColor;
+    ctx.fillRect(0, h * 0.495, w, h * 0.068);
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(0, h * 0.47, w, h * 0.02);
+
+    // Subtle shaded lower belly fairing band
+    ctx.fillStyle = 'rgba(18, 28, 36, 0.08)';
+    ctx.fillRect(0, h * 0.72, w, h * 0.28);
+
+    // Passenger entry doors with metallic frames
+    [120, 490, 815].forEach((dx) => {
+      ctx.strokeStyle = 'rgba(40,52,64,0.45)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(dx, h * 0.36, 22, 54);
       ctx.fillStyle = '#0e1e2c';
       ctx.beginPath();
-      ctx.roundRect(x, h * 0.41, 9, 14, 4);
+      ctx.roundRect(dx + 6, h * 0.4, 10, 14, 4);
       ctx.fill();
-      ctx.fillStyle = 'rgba(195,220,245,0.28)';
-      ctx.fillRect(x + 1, h * 0.41 + 1, 7, 4);
+    });
+
+    // Glossy reflective oval passenger windows along both flanks
+    for (let x = 165; x < w - 165; x += 22) {
+      if (Math.abs(x - 490) < 28 || Math.abs(x - 815) < 28) continue;
+      ctx.fillStyle = '#0b1926';
+      ctx.beginPath();
+      ctx.roundRect(x, h * 0.405, 9, 14, 4);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(205,228,248,0.42)';
+      ctx.fillRect(x + 1, h * 0.405 + 1, 7, 4.5);
     }
   }
 

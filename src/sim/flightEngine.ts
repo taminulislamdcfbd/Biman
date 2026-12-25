@@ -159,23 +159,23 @@ export class FlightEngine {
     );
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && !this.isMobile,
+      antialias: !this.isSoftwareGl,
       powerPreference: this.isMobile ? 'default' : 'high-performance',
       alpha: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isMobile;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && initialSettings.graphics !== 'very_low' && initialSettings.graphics !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : this.isMobile ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 1.75)
+      this.isSoftwareGl ? 1 : this.isMobile ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2.0)
     );
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
-    // Studio IBL environment for realistic metallic reflections on aircraft & glass (safe fallback on mobile GL)
-    if (!this.isSoftwareGl && !this.isMobile) {
+    // Studio IBL environment for realistic metallic reflections on aircraft & glass
+    if (!this.isSoftwareGl) {
       try {
         const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
         this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -579,9 +579,15 @@ export class FlightEngine {
         : q === 'high'
         ? Math.min(window.devicePixelRatio || 1, 1.6)
         : Math.min(window.devicePixelRatio || 1, 2.0);
-    const pr = this.isSoftwareGl ? 1 : this.isMobile ? Math.min(rawPr, q === 'medium' ? 1.3 : 1.5) : rawPr;
+    const pr = this.isSoftwareGl ? 1 : this.isMobile ? Math.min(rawPr, q === 'medium' ? 1.35 : 1.75) : rawPr;
     this.renderer.setPixelRatio(pr);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isMobile && q !== 'very_low' && q !== 'low';
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && q !== 'very_low' && q !== 'low';
+    const wantShadowSize = this.isMobile ? 1024 : 2048;
+    if (this.world.sunLight.shadow.mapSize.width !== wantShadowSize) {
+      this.world.sunLight.shadow.mapSize.set(wantShadowSize, wantShadowSize);
+      this.world.sunLight.shadow.map?.dispose();
+      this.world.sunLight.shadow.map = null;
+    }
     this.world.cloudGroup.visible = q !== 'very_low';
     const farDist = q === 'very_low' ? 24000 : q === 'low' ? 32000 : q === 'medium' ? 42000 : 58000;
     this.camera.far = farDist;

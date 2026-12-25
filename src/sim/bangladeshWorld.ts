@@ -174,15 +174,28 @@ export function buildBangladeshWorld(scene: THREE.Scene, maxAnisotropy: number):
         void main() {
           vec3 d = normalize(vWorldDir);
           float h = clamp(d.y, 0.0, 1.0);
-          // Rayleigh sky gradient + realistic humid tropical Bangladesh horizon haze band
-          vec3 col = mix(uHorizon, uZenith, pow(h, 0.42));
-          float hazeBand = exp(-abs(d.y) * 9.5);
-          col = mix(col, uHorizon * 1.06, hazeBand * 0.55);
+          // Rich Rayleigh sky gradient + humid tropical Bangladesh horizon haze band
+          vec3 col = mix(uHorizon, uZenith, pow(h, 0.44));
+          float hazeBand = exp(-abs(d.y) * 8.5);
+          col = mix(col, uHorizon * 1.12, hazeBand * 0.62);
+
+          // Procedural wispy high-altitude cirrus cloud veil (smooth, zero extra geometry cost)
+          if (d.y > 0.04) {
+            vec2 skyUv = d.xz / (d.y + 0.18);
+            float w1 = sin(skyUv.x * 1.9 + sin(skyUv.y * 1.4) * 1.2) * cos(skyUv.y * 2.1 - skyUv.x * 0.6);
+            float w2 = sin(skyUv.x * 4.3 - skyUv.y * 2.8) * 0.5 + 0.5;
+            float cirrus = smoothstep(0.28, 0.88, w1 * 0.55 + w2 * 0.45);
+            float fade = smoothstep(0.04, 0.25, d.y) * (1.0 - smoothstep(0.65, 0.98, d.y));
+            float dayLift = smoothstep(0.08, 0.45, uHorizon.r + uHorizon.g + uHorizon.b);
+            vec3 cloudTint = mix(uHorizon * 1.18, vec3(1.0, 0.99, 0.96), 0.55);
+            col = mix(col, cloudTint, cirrus * fade * 0.24 * dayLift);
+          }
+
           float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
-          // Soft Mie forward scattering halo around sun
-          col += uSunColor * pow(sunDot, 6.0) * 0.22;
-          col += uSunColor * pow(sunDot, 42.0) * 0.35;
-          col += uSunColor * pow(sunDot, 600.0) * 1.45;
+          // Soft Mie forward scattering halo + crisp solar disc
+          col += uSunColor * pow(sunDot, 5.0) * 0.26;
+          col += uSunColor * pow(sunDot, 38.0) * 0.42;
+          col += uSunColor * pow(sunDot, 720.0) * 1.85;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -292,14 +305,14 @@ export function buildBangladeshWorld(scene: THREE.Scene, maxAnisotropy: number):
   const waterBump = track(waterMaps.bumpMap);
   const waterMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0x164657,
+      color: 0x15495e,
       map: waterTex,
       bumpMap: waterBump,
-      bumpScale: 0.45,
-      roughness: 0.16,
-      metalness: 0.42,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.14,
+      bumpScale: 0.65,
+      roughness: 0.12,
+      metalness: 0.48,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.1,
     })
   );
   const oceanGeo = track(new THREE.PlaneGeometry(110000, 110000));

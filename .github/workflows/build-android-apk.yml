@@ -53,17 +53,22 @@ jobs:
           fi
 
       - name: Build production web app (dist/)
-        run: npm run build
+        run: |
+          npm run build
+          test -s dist/index.html
+          ls -lh dist/
 
       - name: Install Capacitor & scaffold Android project
         run: |
           npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
+          rm -rf android
+          npx cap add android
           npx cap sync android
+          test -s android/app/src/main/assets/public/index.html
+          echo "Verified bundled web assets:"
+          ls -lh android/app/src/main/assets/public/
 
-      - name: Configure Landscape Fullscreen & WebGL Hardware Acceleration
+      - name: Configure Landscape Fullscreen, WebView Queries & WebGL Hardware Acceleration
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -72,13 +77,16 @@ jobs:
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest_path.read_text(encoding="utf-8")
 
-          # Ensure hardware acceleration for smooth 3D WebGL rendering
+          # Add hardware acceleration, largeHeap for 3D WebGL textures, and cleartext fallback
+          app_attrs = []
           if 'android:hardwareAccelerated=' not in text:
-              text = text.replace(
-                  '<application',
-                  '<application\n        android:hardwareAccelerated="true"',
-                  1
-              )
+              app_attrs.append('android:hardwareAccelerated="true"')
+          if 'android:largeHeap=' not in text:
+              app_attrs.append('android:largeHeap="true"')
+          if 'android:usesCleartextTraffic=' not in text:
+              app_attrs.append('android:usesCleartextTraffic="true"')
+          if app_attrs:
+              text = text.replace('<application', '<application\n        ' + '\n        '.join(app_attrs), 1)
 
           # Force wide landscape orientation for cockpit flight controls
           if 'android:screenOrientation=' not in text:
@@ -95,18 +103,26 @@ jobs:
                   count=1
               )
 
-          # Ensure INTERNET permission is present
+          # Ensure INTERNET permission and WebView package visibility queries (Android 11+)
           if 'android.permission.INTERNET' not in text:
               text = text.replace(
                   '<application',
                   '<uses-permission android:name="android.permission.INTERNET" />\n    <application',
                   1
               )
+          if '<queries>' not in text:
+              queries_xml = (
+                  '<queries>\n'
+                  '        <package android:name="com.google.android.webview" />\n'
+                  '        <package android:name="com.android.chrome" />\n'
+                  '    </queries>\n    '
+              )
+              text = text.replace('<application', queries_xml + '<application', 1)
 
           manifest_path.write_text(text, encoding="utf-8")
           print("Patched AndroidManifest.xml successfully.")
 
-          # Keep screen awake & immersive sticky fullscreen inside MainActivity.java
+          # Keep screen awake & immersive sticky fullscreen safely inside MainActivity.java
           java_files = list(Path("android/app/src/main/java").rglob("MainActivity.java"))
           if java_files:
               ma = java_files[0]
@@ -117,16 +133,19 @@ jobs:
               public void onWindowFocusChanged(boolean hasFocus) {
                   super.onWindowFocusChanged(hasFocus);
                   if (hasFocus) {
-                      android.view.View decorView = getWindow().getDecorView();
-                      decorView.setSystemUiVisibility(
-                          android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                          | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                          | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                          | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                          | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                          | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
-                      );
-                      getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                      try {
+                          android.view.View decorView = getWindow().getDecorView();
+                          decorView.setSystemUiVisibility(
+                              android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                              | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                              | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                              | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                              | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                              | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                          );
+                          getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                      } catch (Exception ignored) {
+                      }
                   }
               }
           }
@@ -135,7 +154,7 @@ jobs:
                   if idx != -1:
                       code = code[:idx] + helper
                       ma.write_text(code, encoding="utf-8")
-                      print("Patched MainActivity.java for immersive landscape fullscreen.")
+                      print("Patched MainActivity.java safely.")
           PY
 
       - name: Build Debug APK with Gradle
