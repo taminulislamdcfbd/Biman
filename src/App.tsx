@@ -114,6 +114,7 @@ export default function App() {
   const [mpError, setMpError] = useState<string | null>(null);
   const [isMobilePortrait, setIsMobilePortrait] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
+  const [isLoadingEngine, setIsLoadingEngine] = useState(false);
 
   useEffect(() => {
     const checkOrient = () => {
@@ -131,6 +132,7 @@ export default function App() {
   }, []);
 
   // Mirror refs for engine callbacks so WebGL never tears down
+  const settingsRef = useRef(settings);
   const profileRef = useRef(profile);
   const selectedAircraftRef = useRef(selectedAircraftId);
   const departureRef = useRef(departureIcao);
@@ -139,6 +141,7 @@ export default function App() {
   const mpRoomRef = useRef(mpCurrentRoom);
   const mpSelfIdRef = useRef(mpSelfId);
 
+  settingsRef.current = settings;
   profileRef.current = profile;
   selectedAircraftRef.current = selectedAircraftId;
   departureRef.current = departureIcao;
@@ -147,15 +150,16 @@ export default function App() {
   mpRoomRef.current = mpCurrentRoom;
   mpSelfIdRef.current = mpSelfId;
 
-  // Mount Three.js Flight Engine once (safely guarded so UI always stays responsive)
-  useEffect(() => {
+  // Lazy-mount Three.js Flight Engine ONLY when starting a flight (keeps Main Menu 100% instant & crash-free on Android!)
+  const ensureEngine = useCallback((aircraftIdOverride?: string): FlightEngine | null => {
+    if (engineRef.current) return engineRef.current;
     const mount = canvasMountRef.current;
-    if (!mount) return;
-    const spec = AIRCRAFT_BY_ID[selectedAircraftId] ?? AIRCRAFT_BY_ID[DEFAULT_AIRCRAFT_ID];
-    let engine: FlightEngine | null = null;
-
+    if (!mount) return null;
+    const spec =
+      AIRCRAFT_BY_ID[aircraftIdOverride ?? selectedAircraftRef.current] ??
+      AIRCRAFT_BY_ID[DEFAULT_AIRCRAFT_ID];
     try {
-      engine = new FlightEngine(mount, spec, settings, {
+      const engine = new FlightEngine(mount, spec, settingsRef.current, {
         onTelemetry: (t) => {
           setTelemetry(t);
           const now = performance.now();
@@ -195,16 +199,20 @@ export default function App() {
       });
       engineRef.current = engine;
       setEngineError(null);
+      return engine;
     } catch (err) {
       console.error('FlightEngine init failed:', err);
-      setEngineError('আপনার ডিভাইসে 3D WebGL চালু করা যায়নি। Chrome/WebView আপডেট করে পুনরায় চেষ্টা করুন।');
+      setEngineError('আপনার ফোনের 3D গ্রাফিক্স চালু হতে পারেনি। Play Store থেকে Chrome / WebView আপডেট করে আবার চেষ্টা করুন।');
+      return null;
     }
+  }, []);
 
+  useEffect(() => {
     return () => {
-      engine?.dispose();
+      engineRef.current?.dispose();
       engineRef.current = null;
+      mpClientRef.current?.disconnect();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Initialize Multiplayer WebSocket client lazily on demand
@@ -239,12 +247,6 @@ export default function App() {
     mpClientRef.current = client;
     client.connect();
     return client;
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      mpClientRef.current?.disconnect();
-    };
   }, []);
 
   const updateSettings = useCallback((next: GameSettings) => {
@@ -284,18 +286,37 @@ export default function App() {
       setDestinationIcao(dest);
       setActiveMission(mission ?? null);
       setLandingResult(null);
-      setHasActiveFlight(true);
-      setScreen('flying');
-      engineRef.current?.startFlight(acId, dep, dest, mission ?? null);
+
+      const startNow = () => {
+        const engine = ensureEngine(acId);
+        if (engine) {
+          engine.startFlight(acId, dep, dest, mission ?? null);
+          engine.setPaused(false);
+          setHasActiveFlight(true);
+          setScreen('flying');
+        } else {
+          setScreen('menu');
+        }
+        setIsLoadingEngine(false);
+      };
+
+      if (engineRef.current) {
+        startNow();
+      } else {
+        setIsLoadingEngine(true);
+        // Yield a frame so Bengali loading banner paints smoothly before heavy 3D world build
+        window.setTimeout(startNow, 60);
+      }
     },
-    [selectedAircraftId, departureIcao, destinationIcao, activeMission]
+    [selectedAircraftId, departureIcao, destinationIcao, activeMission, ensureEngine]
   );
 
   const handleContinueOrStart = useCallback(() => {
     engineRef.current?.playUiClick();
-    if (hasActiveFlight) {
+    if (hasActiveFlight && engineRef.current) {
       setScreen('flying');
-      engineRef.current?.setMenuMode(false);
+      engineRef.current.setMenuMode(false);
+      engineRef.current.setPaused(false);
     } else {
       launchFlight({ mission: null });
     }
@@ -309,6 +330,7 @@ export default function App() {
       }
       if (target === 'menu') {
         engineRef.current?.setMenuMode(true);
+        engineRef.current?.setPaused(true);
       }
       setScreen(target);
     },
@@ -318,6 +340,7 @@ export default function App() {
   const handleReturnToMenu = useCallback(() => {
     engineRef.current?.playUiClick();
     engineRef.current?.setMenuMode(true);
+    engineRef.current?.setPaused(true);
     setScreen('menu');
   }, []);
 
@@ -325,8 +348,7 @@ export default function App() {
   const departureAirport = AIRPORT_BY_ICAO[departureIcao] ?? AIRPORTS[0];
   const destinationAirport = AIRPORT_BY_ICAO[destinationIcao] ?? AIRPORTS[1];
 
-  const isOverlayOpen = screen !== 'flying' && screen !== 'menu';
-
+  const isOverlayOpen = screen !== 'flying';
   const missionBanner = activeMission
     ? `${activeMission.title}${telemetry.activeWaypointName ? ` · Next: ${telemetry.activeWaypointName}` : ''}`
     : null;
@@ -335,22 +357,49 @@ export default function App() {
     <div
       className="relative h-full w-full overflow-hidden"
       style={{
-        background: 'linear-gradient(180deg, #1b3a5c 0%, #3d6b8e 48%, #2b4a3e 100%)',
+        background: 'linear-gradient(180deg, #0c1f33 0%, #173a52 48%, #13312d 100%)',
       }}
     >
-      {/* Permanent isolated WebGL 3D Canvas Container */}
-      <div ref={canvasMountRef} className="fixed inset-0 z-0 h-full w-full" />
+      {/* Permanent isolated WebGL 3D Canvas Container (lazy-mounted on first flight!) */}
+      <div
+        ref={canvasMountRef}
+        className={`fixed inset-0 z-0 h-full w-full ${screen === 'flying' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+      />
 
       {engineError && (
         <div
-          className="fixed bottom-3 right-3 z-50 max-w-xs rounded border border-amber-500/60 px-3 py-2 text-xs text-amber-100"
-          style={{ backgroundColor: 'rgba(11, 17, 23, 0.94)' }}
+          className="fixed bottom-3 right-3 z-50 flex max-w-xs items-center gap-2 rounded-lg border border-amber-500/60 px-3 py-2 text-xs text-amber-100"
+          style={{ backgroundColor: 'rgba(11, 17, 23, 0.96)' }}
         >
-          {engineError}
+          <span>{engineError}</span>
+          <button
+            type="button"
+            onClick={() => setEngineError(null)}
+            className="shrink-0 rounded border border-amber-400/50 px-2 py-0.5 text-[10px] font-semibold"
+          >
+            ঠিক আছে
+          </button>
         </div>
       )}
 
-      {/* Main Menu Overlay (over live 3D rotating showcase) */}
+      {/* Smooth Loading Screen while lazy-building 3D Bangladesh World */}
+      {isLoadingEngine && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 text-center text-white"
+          style={{ background: 'linear-gradient(180deg, #0c1f33 0%, #15374a 55%, #0e2420 100%)' }}
+        >
+          <div className="mb-3 h-10 w-10 rounded-full border-2 border-emerald-400/30 border-t-emerald-400 animate-spin" />
+          <div className="font-display text-2xl font-bold tracking-wide">{selectedAircraft.name}</div>
+          <div className="mt-1 text-xs text-emerald-200">
+            রানওয়ে, শহর ও আকাশ তৈরি হচ্ছে…
+          </div>
+          <div className="mt-1 font-mono-num text-[11px] text-slate-400">
+            {departureAirport.icao} → {destinationAirport.icao}
+          </div>
+        </div>
+      )}
+
+      {/* Main Menu Overlay (instant zero-WebGL start!) */}
       {screen === 'menu' && (
         <MainMenu
           selectedAircraft={selectedAircraft}
@@ -406,13 +455,13 @@ export default function App() {
         />
       )}
 
-      {/* Hangar Drawer (left-docked so live 3D aircraft remains visible on the right!) */}
+      {/* Hangar Drawer */}
       {screen === 'aircraft' && (
         <HangarModal
           selectedId={selectedAircraftId}
           onSelect={(spec) => handleSelectAircraft(spec.id)}
           onConfirmFly={() => launchFlight()}
-          onClose={() => setScreen(hasActiveFlight ? 'menu' : 'menu')}
+          onClose={() => setScreen(hasActiveFlight ? 'flying' : 'menu')}
         />
       )}
 
@@ -439,10 +488,23 @@ export default function App() {
           }
           onJumpToLocation={(lat, lon, altFt, headingDeg) => {
             setLandingResult(null);
-            setHasActiveFlight(true);
             setActiveMission(null);
-            setScreen('flying');
-            engineRef.current?.jumpToLocation(lat, lon, altFt, headingDeg, true);
+            const jumpNow = () => {
+              const engine = ensureEngine();
+              if (engine) {
+                engine.jumpToLocation(lat, lon, altFt, headingDeg, true);
+                engine.setPaused(false);
+                setHasActiveFlight(true);
+                setScreen('flying');
+              }
+              setIsLoadingEngine(false);
+            };
+            if (engineRef.current) {
+              jumpNow();
+            } else {
+              setIsLoadingEngine(true);
+              window.setTimeout(jumpNow, 60);
+            }
           }}
           onClose={() => setScreen(hasActiveFlight ? 'flying' : 'menu')}
         />
@@ -509,8 +571,8 @@ export default function App() {
         <GodotExportModal onClose={() => setScreen(hasActiveFlight ? 'flying' : 'menu')} />
       )}
 
-      {/* Keep engine paused when modal is open during flight */}
-      <PauseSync engineRef={engineRef} paused={hasActiveFlight && isOverlayOpen} />
+      {/* Keep engine paused whenever not actively flying (saves battery & prevents Android WebView kills!) */}
+      <PauseSync engineRef={engineRef} paused={isOverlayOpen} />
 
       {/* Mobile Portrait Rotate-to-Landscape Prompt */}
       {isMobilePortrait && (
@@ -526,6 +588,7 @@ export default function App() {
             Bangladesh Flight Simulator runs best in wide landscape orientation for full cockpit instruments and touch controls.
           </p>
           <button
+            type="button"
             onClick={() => {
               const el = document.documentElement;
               if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
@@ -535,11 +598,12 @@ export default function App() {
                 // Ignore unsupported browsers
               }
             }}
-            className="mt-5 rounded bg-[#0a7a58] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#129970]"
+            className="mt-5 rounded-lg bg-[#0a7a58] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#129970]"
           >
             Enter Fullscreen Landscape
           </button>
           <button
+            type="button"
             onClick={() => setIsMobilePortrait(false)}
             className="mt-3 text-xs text-slate-400 underline"
           >

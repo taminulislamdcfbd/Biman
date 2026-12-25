@@ -979,7 +979,244 @@ export function buildBangladeshWorld(scene: THREE.Scene, maxAnisotropy: number):
     nightLightsGroup.add(lampInst);
   }
 
-  // ==================== 8. INSTANCED TREES & SUNDARBANS GROVES ====================
+  // ==================== 7B. LIVING BANGLADESH CITIES (METRO, STADIUMS, MOSQUES, PORT, BOATS, TRAFFIC) ====================
+  const metroTrainGroup = new THREE.Group();
+  const riverBoats: Array<{ mesh: THREE.Object3D; startX: number; startZ: number; endX: number; endZ: number; speed: number; phase: number; y: number }> = [];
+  const trafficDots: Array<{ mesh: THREE.Mesh; t: number; dir: number; speed: number; x0: number; z0: number; x1: number; z1: number; y: number }> = [];
+
+  const dhakaPos = latLonToWorld(23.7806, 90.4076);
+  const dacAptPos = latLonToWorld(23.8433, 90.3978);
+  const dhakaBaseY = getGroundHeight(dhakaPos.x, dhakaPos.z);
+
+  // 1) Dhaka MRT-6 Elevated Metro Rail Viaduct & Moving Sleek Train
+  const mrtStartX = dacAptPos.x - 190;
+  const mrtStartZ = dacAptPos.z - 220;
+  const mrtEndX = dhakaPos.x - 170;
+  const mrtEndZ = dhakaPos.z + 520;
+  const mrtLen = Math.hypot(mrtEndX - mrtStartX, mrtEndZ - mrtStartZ);
+  const mrtYaw = Math.atan2(mrtEndX - mrtStartX, mrtEndZ - mrtStartZ);
+  const mrtY = dhakaBaseY + 13.5;
+
+  const viaductGeo = track(new THREE.BoxGeometry(11, 2.4, mrtLen));
+  const viaduct = new THREE.Mesh(viaductGeo, concreteMat);
+  viaduct.position.set((mrtStartX + mrtEndX) * 0.5, mrtY, (mrtStartZ + mrtEndZ) * 0.5);
+  viaduct.rotation.y = mrtYaw;
+  group.add(viaduct);
+
+  // Elevated concrete piers along MRT-6 viaduct (instanced for minimal draw calls)
+  const pierGeo = track(new THREE.CylinderGeometry(2.2, 2.8, 15, 8));
+  const pierCount = 16;
+  const pierInst = new THREE.InstancedMesh(pierGeo, concreteMat, pierCount);
+  for (let i = 0; i < pierCount; i++) {
+    const f = i / (pierCount - 1);
+    const px = THREE.MathUtils.lerp(mrtStartX, mrtEndX, f);
+    const pz = THREE.MathUtils.lerp(mrtStartZ, mrtEndZ, f);
+    dummy.position.set(px, getGroundHeight(px, pz) + 7.2, pz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    pierInst.setMatrixAt(i, dummy.matrix);
+  }
+  pierInst.instanceMatrix.needsUpdate = true;
+  pierInst.computeBoundingSphere();
+  group.add(pierInst);
+
+  // Sleek white-and-emerald Dhaka Metro train cars
+  const mrtBodyMat = track(new THREE.MeshStandardMaterial({ color: 0xeef3f6, roughness: 0.28, metalness: 0.25 }));
+  const mrtStripeMat = track(new THREE.MeshStandardMaterial({ color: 0x0a7a58, roughness: 0.35, metalness: 0.15 }));
+  const mrtRedMat = track(new THREE.MeshStandardMaterial({ color: 0xd6333f, roughness: 0.35, metalness: 0.15 }));
+  const mrtCarGeo = track(new THREE.BoxGeometry(5.6, 5.2, 28));
+  const mrtBandGeo = track(new THREE.BoxGeometry(5.8, 1.3, 28.1));
+  for (let c = 0; c < 4; c++) {
+    const car = new THREE.Mesh(mrtCarGeo, mrtBodyMat);
+    car.position.set(0, 0, (c - 1.5) * 30);
+    metroTrainGroup.add(car);
+    const band = new THREE.Mesh(mrtBandGeo, c % 2 === 0 ? mrtStripeMat : mrtRedMat);
+    band.position.set(0, -0.4, (c - 1.5) * 30);
+    metroTrainGroup.add(band);
+  }
+  metroTrainGroup.position.set(mrtStartX, mrtY + 3.8, mrtStartZ);
+  metroTrainGroup.rotation.y = mrtYaw;
+  group.add(metroTrainGroup);
+
+  // 2) Moving Highway Headlights & Taillights along Dhaka Elevated Expressway
+  const carLightGeo = track(new THREE.SphereGeometry(2.0, 5, 5));
+  const headlightMat = track(new THREE.MeshBasicMaterial({ color: 0xfff0c2 }));
+  const taillightMat = track(new THREE.MeshBasicMaterial({ color: 0xff3b3b }));
+  for (let i = 0; i < 16; i++) {
+    const dir = i % 2 === 0 ? 1 : -1;
+    const dot = new THREE.Mesh(carLightGeo, dir > 0 ? headlightMat : taillightMat);
+    const laneOffset = dir * 6.5;
+    trafficDots.push({
+      mesh: dot,
+      t: i / 16,
+      dir,
+      speed: 0.045 + (i % 4) * 0.012,
+      x0: dacAptPos.x + 210 + laneOffset,
+      z0: dacAptPos.z - 220,
+      x1: dhakaPos.x + 150 + laneOffset,
+      z1: dhakaPos.z + 240,
+      y: dhakaBaseY + 10.5,
+    });
+    nightLightsGroup.add(dot);
+  }
+
+  // 3) Iconic Stadium Bowls with Emerald Pitch & Floodlight Towers (Dhaka & Chattogram)
+  const stadiumTurfMat = track(new THREE.MeshStandardMaterial({ color: 0x2c7d3c, roughness: 0.9 }));
+  const stadiumGlowMat = track(new THREE.MeshBasicMaterial({ color: 0xfff7dc }));
+  const stadiumCoords = [
+    { lat: 23.7279, lon: 90.4136, scale: 1.05 }, // Bangabandhu National Stadium, Dhaka
+    { lat: 23.8069, lon: 90.3636, scale: 0.95 }, // Sher-e-Bangla Mirpur Stadium
+    { lat: 22.3556, lon: 91.7975, scale: 0.85 }, // Chattogram Zahur Ahmed Stadium
+  ];
+  stadiumCoords.forEach((st) => {
+    const sp = latLonToWorld(st.lat, st.lon);
+    if (isNearRunwayCorridor(sp.x, sp.z, 380, 380)) return;
+    const sy = getGroundHeight(sp.x, sp.z);
+    const sg = new THREE.Group();
+    sg.position.set(sp.x, sy, sp.z);
+    const bowl = new THREE.Mesh(
+      track(new THREE.TorusGeometry(62 * st.scale, 15 * st.scale, 8, 22)),
+      concreteMat
+    );
+    bowl.rotation.x = Math.PI / 2;
+    bowl.position.y = 14 * st.scale;
+    sg.add(bowl);
+    const turf = new THREE.Mesh(track(new THREE.CircleGeometry(52 * st.scale, 20)), stadiumTurfMat);
+    turf.rotation.x = -Math.PI / 2;
+    turf.position.y = 1.6;
+    sg.add(turf);
+    // 4 tall stadium floodlight masts glowing warmly at night
+    const lampGeo = track(new THREE.BoxGeometry(11, 6, 4));
+    for (let fl = 0; fl < 4; fl++) {
+      const ang = (fl * Math.PI) / 2 + Math.PI / 4;
+      const fx = Math.cos(ang) * 76 * st.scale;
+      const fz = Math.sin(ang) * 76 * st.scale;
+      const mast = new THREE.Mesh(track(new THREE.CylinderGeometry(1.6, 2.2, 58 * st.scale, 6)), steelMat);
+      mast.position.set(fx, 29 * st.scale, fz);
+      sg.add(mast);
+      const lamp = new THREE.Mesh(lampGeo, stadiumGlowMat);
+      lamp.position.set(sp.x + fx, sy + 58 * st.scale, sp.z + fz);
+      lamp.lookAt(sp.x, sy + 10, sp.z);
+      nightLightsGroup.add(lamp);
+    }
+    group.add(sg);
+  });
+
+  // 4) Iconic White Mosque Domes & Slender Minarets across major Bangladesh cities
+  const domeGeo = track(new THREE.SphereGeometry(14, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52));
+  const minaretGeo = track(new THREE.CylinderGeometry(1.6, 2.8, 52, 8));
+  const mosqueBaseGeo = track(new THREE.BoxGeometry(44, 16, 44));
+  const mosqueLocations = [
+    { lat: 23.7294, lon: 90.4119 }, // Baitul Mukarram area, Dhaka
+    { lat: 23.7605, lon: 90.3895 }, // Farmgate area
+    { lat: 22.3452, lon: 91.8124 }, // Chattogram Anderkilla
+    { lat: 24.9001, lon: 91.8682 }, // Sylhet Shah Jalal Dargah
+    { lat: 24.369, lon: 88.618 },   // Rajshahi
+    { lat: 22.825, lon: 89.55 },    // Khulna
+    { lat: 22.704, lon: 90.365 },   // Barishal
+  ];
+  mosqueLocations.forEach((ml) => {
+    const mp = latLonToWorld(ml.lat, ml.lon);
+    if (isNearRunwayCorridor(mp.x, mp.z, 360, 360)) return;
+    const my = getGroundHeight(mp.x, mp.z);
+    const mg = new THREE.Group();
+    mg.position.set(mp.x, my, mp.z);
+    const base = new THREE.Mesh(mosqueBaseGeo, whiteMat);
+    base.position.y = 8;
+    mg.add(base);
+    const dome = new THREE.Mesh(domeGeo, whiteMat);
+    dome.position.y = 16;
+    mg.add(dome);
+    [-18, 18].forEach((mx) => {
+      const min = new THREE.Mesh(minaretGeo, whiteMat);
+      min.position.set(mx, 26, -18);
+      mg.add(min);
+    });
+    group.add(mg);
+  });
+
+  // 5) Chattogram Seaport Iconic Red & White Container Gantry Cranes along Karnaphuli River
+  const craneRedMat = track(new THREE.MeshStandardMaterial({ color: 0xc93a32, roughness: 0.45, metalness: 0.45 }));
+  const portBase = latLonToWorld(22.307, 91.797);
+  const portY = getGroundHeight(portBase.x, portBase.z);
+  for (let i = 0; i < 6; i++) {
+    const cx = portBase.x + i * 74 - 180;
+    const cz = portBase.z + i * 24 - 60;
+    const cg = new THREE.Group();
+    cg.position.set(cx, portY, cz);
+    const legs = new THREE.Mesh(track(new THREE.BoxGeometry(14, 52, 16)), craneRedMat);
+    legs.position.y = 26;
+    cg.add(legs);
+    const boom = new THREE.Mesh(track(new THREE.BoxGeometry(6, 5, 76)), whiteMat);
+    boom.position.set(0, 46, -24);
+    cg.add(boom);
+    group.add(cg);
+  }
+
+  // 6) Drifting River Cargo Barges & Traditional Country Boats on Padma / Buriganga / Karnaphuli
+  const hullMat = track(new THREE.MeshStandardMaterial({ color: 0x3b2a22, roughness: 0.85 }));
+  const bargeCargoMat = track(new THREE.MeshStandardMaterial({ color: 0x9e3b2e, roughness: 0.7 }));
+  const boatCoords = [
+    { lat0: 23.47, lon0: 90.22, lat1: 23.41, lon1: 90.34, speed: 0.015 }, // Padma River near Bridge
+    { lat0: 23.43, lon0: 90.31, lat1: 23.48, lon1: 90.19, speed: 0.012 },
+    { lat0: 23.70, lon0: 90.39, lat1: 23.64, lon1: 90.48, speed: 0.018 }, // Buriganga River
+    { lat0: 22.30, lon0: 91.77, lat1: 22.25, lon1: 91.85, speed: 0.016 }, // Karnaphuli River
+    { lat0: 22.26, lon0: 91.84, lat1: 22.31, lon1: 91.76, speed: 0.013 },
+    { lat0: 21.40, lon0: 91.94, lat1: 21.28, lon1: 91.99, speed: 0.011 }, // Bay of Bengal near Cox's Bazar
+  ];
+  boatCoords.forEach((bc, idx) => {
+    const p0 = latLonToWorld(bc.lat0, bc.lon0);
+    const p1 = latLonToWorld(bc.lat1, bc.lon1);
+    const bg = new THREE.Group();
+    const hull = new THREE.Mesh(track(new THREE.BoxGeometry(10, 4, 34)), hullMat);
+    hull.position.y = 2;
+    bg.add(hull);
+    const cargo = new THREE.Mesh(track(new THREE.BoxGeometry(7.5, 4.5, 19)), idx % 2 === 0 ? bargeCargoMat : whiteMat);
+    cargo.position.set(0, 5.2, 2);
+    bg.add(cargo);
+    const lamp = new THREE.Mesh(track(new THREE.SphereGeometry(1.5, 5, 5)), stadiumGlowMat);
+    lamp.position.set(0, 9.2, -10);
+    bg.add(lamp);
+    bg.rotation.y = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+    const by = Math.max(1.2, Math.min(getGroundHeight(p0.x, p0.z) + 1.0, 12));
+    riverBoats.push({
+      mesh: bg,
+      startX: p0.x,
+      startZ: p0.z,
+      endX: p1.x,
+      endZ: p1.z,
+      speed: bc.speed,
+      phase: idx * 0.17,
+      y: by,
+    });
+    group.add(bg);
+  });
+
+  // 7) Iconic Dhaka Rooftop Concrete Water Tanks (instanced for ultra-fast aerial realism!)
+  const tankGeo = track(new THREE.CylinderGeometry(3.2, 3.2, 4.2, 8));
+  const tankMatrices: THREE.Matrix4[] = [];
+  for (let i = 0; i < Math.min(220, resMatrices.length); i += 2) {
+    const srcM = resMatrices[i];
+    const p = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    srcM.decompose(p, q, s);
+    dummy.position.set(p.x + (i % 3 - 1) * 3, p.y + s.y * 0.5 + 2.0, p.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    tankMatrices.push(dummy.matrix.clone());
+  }
+  if (tankMatrices.length > 0) {
+    const tankInst = new THREE.InstancedMesh(tankGeo, concreteMat, tankMatrices.length);
+    tankMatrices.forEach((m, i) => tankInst.setMatrixAt(i, m));
+    tankInst.instanceMatrix.needsUpdate = true;
+    tankInst.computeBoundingSphere();
+    group.add(tankInst);
+  }
+
+  // ==================== 8. INSTANCED TREES & URBAN BOULEVARD GREENERY ====================
   const treeGeo = track(new THREE.ConeGeometry(16, 34, 6));
   const treeMat = track(new THREE.MeshStandardMaterial({ color: 0x3b6332, roughness: 0.94 }));
   const treeMatrices: THREE.Matrix4[] = [];
@@ -1206,6 +1443,36 @@ export function buildBangladeshWorld(scene: THREE.Scene, maxAnisotropy: number):
       } else {
         sunLight.intensity += (baseSunIntensity - sunLight.intensity) * Math.min(1, dt * 8);
       }
+    }
+
+    // Animate Dhaka MRT-6 Metro Rail train smoothly back & forth along elevated viaduct
+    const mrtPhase = 0.5 + 0.5 * Math.sin(_time * 0.085);
+    metroTrainGroup.position.set(
+      THREE.MathUtils.lerp(mrtStartX, mrtEndX, mrtPhase),
+      mrtY + 3.8,
+      THREE.MathUtils.lerp(mrtStartZ, mrtEndZ, mrtPhase)
+    );
+
+    // Animate moving Dhaka Elevated Expressway traffic headlights & taillights
+    for (let i = 0; i < trafficDots.length; i++) {
+      const td = trafficDots[i];
+      td.t = (td.t + td.speed * dt * td.dir + 1) % 1;
+      td.mesh.position.set(
+        THREE.MathUtils.lerp(td.x0, td.x1, td.t),
+        td.y,
+        THREE.MathUtils.lerp(td.z0, td.z1, td.t)
+      );
+    }
+
+    // Animate drifting river cargo barges & country boats
+    for (let i = 0; i < riverBoats.length; i++) {
+      const rb = riverBoats[i];
+      const f = (_time * rb.speed + rb.phase) % 1;
+      rb.mesh.position.set(
+        THREE.MathUtils.lerp(rb.startX, rb.endX, f),
+        rb.y,
+        THREE.MathUtils.lerp(rb.startZ, rb.endZ, f)
+      );
     }
 
     // Subtle river/ocean animated ripple drift
