@@ -579,7 +579,7 @@ export class FlightEngine {
         : q === 'high'
         ? Math.min(window.devicePixelRatio || 1, 1.6)
         : Math.min(window.devicePixelRatio || 1, 2.0);
-    const pr = this.isSoftwareGl ? 1 : this.isMobile ? Math.min(rawPr, 1.25) : rawPr;
+    const pr = this.isSoftwareGl ? 1 : this.isMobile ? Math.min(rawPr, q === 'medium' ? 1.3 : 1.5) : rawPr;
     this.renderer.setPixelRatio(pr);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isMobile && q !== 'very_low' && q !== 'low';
     this.world.cloudGroup.visible = q !== 'very_low';
