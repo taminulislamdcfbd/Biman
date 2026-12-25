@@ -88,11 +88,11 @@ jobs:
           if app_attrs:
               text = text.replace('<application', '<application\n        ' + '\n        '.join(app_attrs), 1)
 
-          # Force wide landscape orientation for cockpit flight controls
+          # Force wide landscape orientation and singleTask resume for stable WebView lifecycle
           if 'android:screenOrientation=' not in text:
               text = text.replace(
                   '<activity',
-                  '<activity\n            android:screenOrientation="sensorLandscape"',
+                  '<activity\n            android:screenOrientation="sensorLandscape"\n            android:launchMode="singleTask"',
                   1
               )
           else:
@@ -102,6 +102,10 @@ jobs:
                   text,
                   count=1
               )
+              if 'android:launchMode=' not in text:
+                  text = text.replace('<activity', '<activity\n            android:launchMode="singleTask"', 1)
+              else:
+                  text = re.sub(r'android:launchMode="[^"]*"', 'android:launchMode="singleTask"', text, count=1)
 
           # Ensure INTERNET permission and WebView package visibility queries (Android 11+)
           if 'android.permission.INTERNET' not in text:

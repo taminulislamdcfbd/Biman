@@ -38,80 +38,69 @@ export function buildAircraftModel(spec: AircraftSpec): AircraftModelRig {
     )
   );
 
-  // Calibrated aerospace clearcoat PBR materials for realistic sunlight sheen
+  // Calibrated aerospace PBR materials (crisp sunlight sheen with zero heavy mobile clearcoat stalls)
   const bodyMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: skinTex,
-      roughness: spec.category === 'military' ? 0.5 : 0.2,
-      metalness: spec.category === 'military' ? 0.52 : 0.24,
-      clearcoat: spec.category === 'military' ? 0.18 : 0.88,
-      clearcoatRoughness: 0.14,
+      roughness: spec.category === 'military' ? 0.48 : 0.24,
+      metalness: spec.category === 'military' ? 0.42 : 0.22,
     })
   );
   const secondaryMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: spec.secondaryColor,
-      roughness: spec.category === 'military' ? 0.55 : 0.24,
-      metalness: 0.28,
-      clearcoat: spec.category === 'military' ? 0.15 : 0.65,
-      clearcoatRoughness: 0.18,
+      roughness: spec.category === 'military' ? 0.52 : 0.26,
+      metalness: 0.26,
     })
   );
   const accentMat = track(
     new THREE.MeshStandardMaterial({
       color: spec.accentColor,
-      roughness: 0.28,
-      metalness: 0.22,
+      roughness: 0.3,
+      metalness: 0.2,
     })
   );
   const tailMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: spec.tailColor,
-      roughness: 0.28,
-      metalness: 0.2,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.2,
+      roughness: 0.3,
+      metalness: 0.18,
     })
   );
   const wingMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: spec.wingColor,
-      roughness: 0.3,
-      metalness: 0.34,
-      clearcoat: 0.52,
-      clearcoatRoughness: 0.24,
+      roughness: 0.32,
+      metalness: 0.3,
     })
   );
   const fairingMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xd9dfe4,
-      roughness: 0.36,
-      metalness: 0.22,
+      roughness: 0.38,
+      metalness: 0.2,
     })
   );
   const glassMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x0b1824,
-      roughness: 0.06,
-      metalness: 0.25,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      reflectivity: 1.0,
+    new THREE.MeshStandardMaterial({
+      color: 0x0c1c2c,
+      roughness: 0.09,
+      metalness: 0.65,
     })
   );
   const metalMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x5c6670,
-      roughness: 0.26,
-      metalness: 0.9,
+      color: 0x64707c,
+      roughness: 0.28,
+      metalness: 0.85,
     })
   );
   const exhaustDarkMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x22262b,
       roughness: 0.52,
-      metalness: 0.78,
+      metalness: 0.72,
     })
   );
   const tireMat = track(
@@ -143,7 +132,7 @@ export function buildAircraftModel(spec: AircraftSpec): AircraftModelRig {
     new THREE.Vector2(R * 0.11, L * 0.505),
     new THREE.Vector2(0.02, L * 0.51),
   ];
-  const fuselageGeo = track(new THREE.LatheGeometry(profile, 36));
+  const fuselageGeo = track(new THREE.LatheGeometry(profile, 26));
   fuselageGeo.rotateX(Math.PI / 2); // align lathe Y axis onto Z axis (nose at -Z)
   const fuselage = new THREE.Mesh(fuselageGeo, bodyMat);
   fuselage.castShadow = true;

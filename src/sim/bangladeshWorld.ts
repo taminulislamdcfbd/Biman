@@ -304,15 +304,13 @@ export function buildBangladeshWorld(scene: THREE.Scene, maxAnisotropy: number):
   const waterTex = track(waterMaps.map);
   const waterBump = track(waterMaps.bumpMap);
   const waterMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x15495e,
+    new THREE.MeshStandardMaterial({
+      color: 0x174d63,
       map: waterTex,
       bumpMap: waterBump,
-      bumpScale: 0.65,
-      roughness: 0.12,
-      metalness: 0.48,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.1,
+      bumpScale: 0.58,
+      roughness: 0.16,
+      metalness: 0.5,
     })
   );
   const oceanGeo = track(new THREE.PlaneGeometry(110000, 110000));

@@ -136,6 +136,7 @@ export class FlightEngine {
   private onKeyUpBound: (e: KeyboardEvent) => void;
   private onContextLostBound: (e: Event) => void;
   private onContextRestoredBound: () => void;
+  private onVisibilityBound: () => void;
 
   constructor(
     container: HTMLElement,
@@ -159,23 +160,24 @@ export class FlightEngine {
     );
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && !this.isMobile,
       powerPreference: this.isMobile ? 'default' : 'high-performance',
       alpha: false,
+      preserveDrawingBuffer: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && initialSettings.graphics !== 'very_low' && initialSettings.graphics !== 'low';
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isMobile && initialSettings.graphics !== 'very_low' && initialSettings.graphics !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : this.isMobile ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2.0)
+      this.isSoftwareGl ? 1 : this.isMobile ? Math.min(window.devicePixelRatio || 1, 1.35) : Math.min(window.devicePixelRatio || 1, 2.0)
     );
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
-    // Studio IBL environment for realistic metallic reflections on aircraft & glass
-    if (!this.isSoftwareGl) {
+    // Studio IBL environment for desktop GPUs (skip on mobile WebView to prevent GPU stalls & OOM)
+    if (!this.isSoftwareGl && !this.isMobile) {
       try {
         const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
         this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -266,26 +268,50 @@ export class FlightEngine {
     };
     this.onContextRestoredBound = () => {
       this.contextLost = false;
+      this.lastTime = performance.now();
+    };
+    this.onVisibilityBound = () => {
+      if (this.disposed) return;
+      if (document.hidden) {
+        cancelAnimationFrame(this.frameId);
+        window.clearTimeout(this.frameId);
+        this.frameId = 0;
+        this.audio.update(0, 0, 0, 0, this.settings.weather, false, false, true, true, this.settings.audio);
+      } else {
+        this.lastTime = performance.now();
+        if (!this.frameId) {
+          this.frameId = requestAnimationFrame(this.tick);
+        }
+      }
     };
 
     window.addEventListener('resize', this.onResizeBound);
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('keyup', this.onKeyUpBound);
+    document.addEventListener('visibilitychange', this.onVisibilityBound);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound);
 
     this.lastTime = performance.now();
-    // Defer first render frame so UI buttons paint and respond instantaneously on mobile
+    // Defer first render frame slightly so UI buttons paint and respond instantaneously on Android WebView
     this.frameId = requestAnimationFrame(this.tick);
   }
 
   public unlockAudio(): void {
-    this.audio.unlock();
+    try {
+      this.audio.unlock();
+    } catch {
+      // Ignore WebView audio unlock failures
+    }
   }
 
   public playUiClick(): void {
-    this.audio.unlock();
-    this.audio.playClick();
+    try {
+      this.audio.unlock();
+      this.audio.playClick();
+    } catch {
+      // Never block UI navigation on audio errors
+    }
   }
 
   public setMenuMode(inMenu: boolean): void {
@@ -579,15 +605,9 @@ export class FlightEngine {
         : q === 'high'
         ? Math.min(window.devicePixelRatio || 1, 1.6)
         : Math.min(window.devicePixelRatio || 1, 2.0);
-    const pr = this.isSoftwareGl ? 1 : this.isMobile ? Math.min(rawPr, q === 'medium' ? 1.35 : 1.75) : rawPr;
+    const pr = this.isSoftwareGl ? 1 : this.isMobile ? Math.min(rawPr, q === 'medium' ? 1.25 : 1.35) : rawPr;
     this.renderer.setPixelRatio(pr);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && q !== 'very_low' && q !== 'low';
-    const wantShadowSize = this.isMobile ? 1024 : 2048;
-    if (this.world.sunLight.shadow.mapSize.width !== wantShadowSize) {
-      this.world.sunLight.shadow.mapSize.set(wantShadowSize, wantShadowSize);
-      this.world.sunLight.shadow.map?.dispose();
-      this.world.sunLight.shadow.map = null;
-    }
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isMobile && q !== 'very_low' && q !== 'low';
     this.world.cloudGroup.visible = q !== 'very_low';
     const farDist = q === 'very_low' ? 24000 : q === 'low' ? 32000 : q === 'medium' ? 42000 : 58000;
     this.camera.far = farDist;
@@ -1164,6 +1184,7 @@ export class FlightEngine {
     window.removeEventListener('resize', this.onResizeBound);
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
+    document.removeEventListener('visibilitychange', this.onVisibilityBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
     this.audio.dispose();
