@@ -32,7 +32,7 @@ export const HangarModal: React.FC<HangarModalProps> = ({
     <div className="fixed inset-y-0 left-0 z-30 flex w-full max-w-md flex-col border-r border-slate-400/20 text-slate-100"
       style={{ backgroundColor: 'rgba(11, 17, 23, 0.94)' }}>
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-400/15 px-5 py-4">
+      <div className="flex items-center justify-between border-b border-slate-400/15 px-4 py-3 sm:px-5 sm:py-4">
         <div>
           <h2 className="font-display text-2xl font-bold tracking-tight text-white">Aircraft Hangar</h2>
           <div className="text-xs text-slate-400">Preview updates live on the runway</div>
@@ -43,7 +43,7 @@ export const HangarModal: React.FC<HangarModalProps> = ({
       </div>
 
       {/* Category Filter Tabs */}
-      <div className="flex gap-1 border-b border-slate-400/15 px-5 py-2.5 overflow-x-auto">
+      <div className="flex gap-1 border-b border-slate-400/15 px-4 sm:px-5 py-2 overflow-x-auto">
         {CATEGORIES.map((c) => (
           <button
             key={c.id}
@@ -58,7 +58,7 @@ export const HangarModal: React.FC<HangarModalProps> = ({
       </div>
 
       {/* Aircraft List */}
-      <div className="bfs-scroll flex-1 overflow-y-auto px-4 py-3 space-y-1.5">
+      <div className="bfs-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-1.5">
         {filtered.map((a) => {
           const active = a.id === current.id;
           return (

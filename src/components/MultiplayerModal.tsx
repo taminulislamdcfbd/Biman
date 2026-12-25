@@ -62,11 +62,11 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/55 p-4">
       <div
-        className="flex max-h-[86vh] w-full max-w-4xl flex-col rounded border border-slate-400/20 text-slate-100"
+        className="flex max-h-[94dvh] w-full max-w-4xl flex-col rounded border border-slate-400/20 text-slate-100"
         style={{ backgroundColor: 'rgba(11, 17, 23, 0.96)' }}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-400/15 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-slate-400/15 px-4 py-3 sm:px-6 sm:py-4">
           <div>
             <h2 className="font-display text-2xl font-bold text-white">Online Multiplayer Airspace</h2>
             <div className="text-xs text-slate-400">
@@ -86,8 +86,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
         {/* Active Room View vs Lobby View */}
         {currentRoom ? (
-          <div className="grid flex-1 grid-cols-1 gap-5 overflow-hidden p-6 md:grid-cols-12">
-            <div className="flex flex-col gap-3 md:col-span-7 overflow-hidden">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 sm:gap-5 overflow-y-auto md:overflow-hidden p-4 sm:p-6 md:grid-cols-12 bfs-scroll">
+            <div className="flex min-h-0 flex-col gap-3 md:col-span-7 md:overflow-hidden">
               <div className="flex items-center justify-between border-b border-slate-500/20 pb-3">
                 <div>
                   <div className="font-display text-xl font-semibold text-white">{currentRoom.name}</div>
@@ -103,7 +103,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 </button>
               </div>
 
-              <div className="bfs-scroll flex-1 space-y-1.5 overflow-y-auto pr-1">
+              <div className="bfs-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
                 <div className="mb-1 text-xs text-slate-400">Active Pilots ({players.length})</div>
                 {players.map((p) => (
                   <div
@@ -166,9 +166,9 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
             </div>
           </div>
         ) : (
-          <div className="grid flex-1 grid-cols-1 gap-6 overflow-hidden p-6 md:grid-cols-12">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 sm:gap-6 overflow-y-auto md:overflow-hidden p-4 sm:p-6 md:grid-cols-12 bfs-scroll">
             {/* Public Rooms List */}
-            <div className="flex flex-col md:col-span-7 overflow-hidden">
+            <div className="flex min-h-0 flex-col md:col-span-7 md:overflow-hidden">
               <div className="mb-3 flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-300">Public Airspace Rooms ({rooms.length})</span>
                 <button
@@ -179,7 +179,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   Refresh
                 </button>
               </div>
-              <div className="bfs-scroll flex-1 space-y-2 overflow-y-auto pr-1">
+              <div className="bfs-scroll min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
                 {rooms.map((r) => (
                   <div
                     key={r.id}

@@ -231,9 +231,9 @@ export function createTerrainTexture(maxAnisotropy: number): {
 
   // Fine high-frequency atmospheric noise so low passes feel photorealistic
   ctx.globalAlpha = 0.12;
-  for (let i = 0; i < 9000; i++) {
+  for (let i = 0; i < 2400; i++) {
     ctx.fillStyle = rand() > 0.5 ? '#8d9b77' : '#1f2b19';
-    ctx.fillRect(rand() * size, rand() * size, 1.5, 1.5);
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
   }
   ctx.globalAlpha = 1;
   bCtx.globalAlpha = 1;
@@ -253,25 +253,25 @@ export function createTerrainTexture(maxAnisotropy: number): {
   return { map, bumpMap };
 }
 
-/** High-resolution 1024x4096 runway asphalt texture with weathered concrete, skid marks, grooves & markings */
+/** Crisp weathered runway asphalt texture with concrete seams, skid marks, grooves & markings */
 export function createRunwayTexture(designator: string, maxAnisotropy: number): {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
 } {
   const [numA, numB] = designator.split('/');
-  const w = 1024;
-  const h = 2048;
+  const w = 512;
+  const h = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
   const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = 512;
-  roughCanvas.height = 1024;
+  roughCanvas.width = 256;
+  roughCanvas.height = 512;
   const rCtx = roughCanvas.getContext('2d')!;
   rCtx.fillStyle = '#cfcfcf';
-  rCtx.fillRect(0, 0, 512, 1024);
+  rCtx.fillRect(0, 0, 256, 512);
 
   ctx.fillStyle = '#2c3034';
   ctx.fillRect(0, 0, w, h);
@@ -282,15 +282,15 @@ export function createRunwayTexture(designator: string, maxAnisotropy: number): 
     seed = (seed * 1664525 + 1013904223) % 4294967296;
     return seed / 4294967296;
   };
-  for (let x = 0; x < w; x += 64) {
-    ctx.fillStyle = x % 128 === 0 ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.025)';
-    ctx.fillRect(x, 0, 64, h);
+  for (let x = 0; x < w; x += 32) {
+    ctx.fillStyle = x % 64 === 0 ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.025)';
+    ctx.fillRect(x, 0, 32, h);
   }
-  for (let i = 0; i < 20000; i++) {
+  for (let i = 0; i < 2400; i++) {
     const x = rand() * w;
     const y = rand() * h;
     ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.08)';
-    ctx.fillRect(x, y, 2, 3);
+    ctx.fillRect(x, y, 2, 2);
   }
 
   // Heavy rubber tire touchdown deposits at both ends (and smoother roughness for glare!)
@@ -303,63 +303,63 @@ export function createRunwayTexture(designator: string, maxAnisotropy: number): 
     ctx.fillRect(w * 0.24, Math.min(yStart, yEnd), w * 0.52, Math.abs(yEnd - yStart));
 
     rCtx.fillStyle = 'rgba(140,140,140,0.5)';
-    rCtx.fillRect(512 * 0.26, Math.min(yStart, yEnd) * 0.5, 512 * 0.48, Math.abs(yEnd - yStart) * 0.5);
+    rCtx.fillRect(256 * 0.26, Math.min(yStart, yEnd) * 0.5, 256 * 0.48, Math.abs(yEnd - yStart) * 0.5);
   };
-  drawSkids(190, 680);
-  drawSkids(h - 190, h - 680);
+  drawSkids(95, 340);
+  drawSkids(h - 95, h - 340);
 
   // Weathered off-white markings
   ctx.fillStyle = '#dde1e4';
-  ctx.fillRect(52, 24, 18, h - 48);
-  ctx.fillRect(w - 70, 24, 18, h - 48);
+  ctx.fillRect(26, 12, 9, h - 24);
+  ctx.fillRect(w - 35, 12, 9, h - 24);
 
   const drawThreshold = (yPos: number) => {
     const keys = 8;
-    const keyW = 48;
-    const keyH = 82;
-    const totalW = keys * keyW + (keys - 1) * 34;
+    const keyW = 24;
+    const keyH = 41;
+    const totalW = keys * keyW + (keys - 1) * 17;
     let sx = (w - totalW) / 2;
     for (let i = 0; i < keys; i++) {
-      if (i === 4) sx += 36;
+      if (i === 4) sx += 18;
       ctx.fillRect(sx, yPos, keyW, keyH);
-      sx += keyW + 34;
+      sx += keyW + 17;
     }
   };
-  drawThreshold(48);
-  drawThreshold(h - 130);
+  drawThreshold(24);
+  drawThreshold(h - 65);
 
   // Aiming points
-  ctx.fillRect(172, 310, 118, 120);
-  ctx.fillRect(w - 290, 310, 118, 120);
-  ctx.fillRect(172, h - 430, 118, 120);
-  ctx.fillRect(w - 290, h - 430, 118, 120);
+  ctx.fillRect(86, 155, 59, 60);
+  ctx.fillRect(w - 145, 155, 59, 60);
+  ctx.fillRect(86, h - 215, 59, 60);
+  ctx.fillRect(w - 145, h - 215, 59, 60);
 
   // TDZ bars
   for (let i = 0; i < 3; i++) {
-    const y1 = 480 + i * 98;
-    ctx.fillRect(216, y1, 36, 52);
-    ctx.fillRect(272, y1, 36, 52);
-    ctx.fillRect(w - 252, y1, 36, 52);
-    ctx.fillRect(w - 308, y1, 36, 52);
-    const y2 = h - 532 - i * 98;
-    ctx.fillRect(216, y2, 36, 52);
-    ctx.fillRect(272, y2, 36, 52);
-    ctx.fillRect(w - 252, y2, 36, 52);
-    ctx.fillRect(w - 308, y2, 36, 52);
+    const y1 = 240 + i * 49;
+    ctx.fillRect(108, y1, 18, 26);
+    ctx.fillRect(136, y1, 18, 26);
+    ctx.fillRect(w - 126, y1, 18, 26);
+    ctx.fillRect(w - 154, y1, 18, 26);
+    const y2 = h - 266 - i * 49;
+    ctx.fillRect(108, y2, 18, 26);
+    ctx.fillRect(136, y2, 18, 26);
+    ctx.fillRect(w - 126, y2, 18, 26);
+    ctx.fillRect(w - 154, y2, 18, 26);
   }
 
-  for (let y = 260; y < h - 260; y += 92) {
-    ctx.fillRect(w / 2 - 11, y, 22, 54);
+  for (let y = 130; y < h - 130; y += 46) {
+    ctx.fillRect(w / 2 - 5.5, y, 11, 27);
   }
 
   // Runway numbers
   ctx.fillStyle = '#eceff1';
-  ctx.font = 'bold 180px "Barlow Condensed", sans-serif';
+  ctx.font = 'bold 90px "Barlow Condensed", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(numA ?? '14', w / 2, h - 210);
+  ctx.fillText(numA ?? '14', w / 2, h - 105);
   ctx.save();
-  ctx.translate(w / 2, 210);
+  ctx.translate(w / 2, 105);
   ctx.rotate(Math.PI);
   ctx.fillText(numB ?? '32', 0, 0);
   ctx.restore();
@@ -666,7 +666,7 @@ export function createResidentialFacadeTextures(maxAnisotropy: number): {
 
   // Fine plaster weathering grain
   ctx.fillStyle = 'rgba(0,0,0,0.045)';
-  for (let i = 0; i < 3500; i++) {
+  for (let i = 0; i < 1200; i++) {
     ctx.fillRect(rand() * w, rand() * h, 2, 2);
   }
 

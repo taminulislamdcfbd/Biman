@@ -42,16 +42,24 @@ const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 function detectSoftwareGl(): boolean {
   try {
-    const gl = document.createElement('canvas').getContext('webgl2');
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
     if (!gl) return true;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
     return true;
   }
+}
+
+function detectMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return (
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    Math.min(window.innerWidth, window.innerHeight) < 540
+  );
 }
 
 export interface FlightEngineCallbacks {
@@ -102,6 +110,8 @@ export class FlightEngine {
   private isMenuShowcase = true;
   private isPaused = false;
   private isSoftwareGl: boolean;
+  private isMobile: boolean;
+  private contextLost = false;
   private frameId = 0;
   private disposed = false;
   private lastTime = 0;
@@ -125,6 +135,7 @@ export class FlightEngine {
   private onKeyDownBound: (e: KeyboardEvent) => void;
   private onKeyUpBound: (e: KeyboardEvent) => void;
   private onContextLostBound: (e: Event) => void;
+  private onContextRestoredBound: () => void;
 
   constructor(
     container: HTMLElement,
@@ -136,6 +147,7 @@ export class FlightEngine {
     this.spec = initialSpec;
     this.settings = initialSettings;
     this.callbacks = callbacks;
+    this.isMobile = detectMobileDevice();
     this.isSoftwareGl = detectSoftwareGl();
 
     this.scene = new THREE.Scene();
@@ -143,27 +155,38 @@ export class FlightEngine {
       62,
       Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
       0.6,
-      58000
+      this.isMobile ? 42000 : 58000
     );
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
+      antialias: !this.isSoftwareGl && !this.isMobile,
+      powerPreference: this.isMobile ? 'default' : 'high-performance',
+      alpha: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isMobile;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setPixelRatio(
+      this.isSoftwareGl ? 1 : this.isMobile ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 1.75)
+    );
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
-    // Studio IBL environment for realistic metallic reflections on aircraft & glass
-    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmremGenerator.dispose();
+    // Studio IBL environment for realistic metallic reflections on aircraft & glass (safe fallback on mobile GL)
+    if (!this.isSoftwareGl && !this.isMobile) {
+      try {
+        const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+        this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+        pmremGenerator.dispose();
+      } catch {
+        // Fallback to hemisphere + directional fill light cleanly
+      }
+    }
 
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const rawAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = this.isMobile ? Math.min(4, rawAniso) : rawAniso;
     this.world = buildBangladeshWorld(this.scene, maxAniso);
     this.audio = new FlightAudioEngine();
     this.audio.setEngineType(initialSpec.engineType);
@@ -226,8 +249,12 @@ export class FlightEngine {
     this.world.applyEnvironment(initialSettings.timeOfDay, initialSettings.weather);
     this.syncAircraftTransform(0);
 
-    if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
+    if (!this.isSoftwareGl && !this.isMobile) {
+      try {
+        this.renderer.compile(this.scene, this.camera);
+      } catch {
+        // Proceed with lazy shader compilation
+      }
     }
 
     this.onResizeBound = () => this.handleResize();
@@ -235,15 +262,21 @@ export class FlightEngine {
     this.onKeyUpBound = (e) => this.handleKeyUp(e);
     this.onContextLostBound = (e) => {
       e.preventDefault();
+      this.contextLost = true;
+    };
+    this.onContextRestoredBound = () => {
+      this.contextLost = false;
     };
 
     window.addEventListener('resize', this.onResizeBound);
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('keyup', this.onKeyUpBound);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound);
 
     this.lastTime = performance.now();
-    this.tick();
+    // Defer first render frame so UI buttons paint and respond instantaneously on mobile
+    this.frameId = requestAnimationFrame(this.tick);
   }
 
   public unlockAudio(): void {
@@ -536,19 +569,19 @@ export class FlightEngine {
   }
 
   private applyGraphics(q: GraphicsQuality): void {
-    const pr = this.isSoftwareGl
-      ? 1
-      : q === 'very_low'
-      ? 0.75
-      : q === 'low'
-      ? 1.0
-      : q === 'medium'
-      ? Math.min(window.devicePixelRatio, 1.25)
-      : q === 'high'
-      ? Math.min(window.devicePixelRatio, 1.6)
-      : Math.min(window.devicePixelRatio, 2.0);
+    const rawPr =
+      q === 'very_low'
+        ? 0.75
+        : q === 'low'
+        ? 1.0
+        : q === 'medium'
+        ? Math.min(window.devicePixelRatio || 1, 1.25)
+        : q === 'high'
+        ? Math.min(window.devicePixelRatio || 1, 1.6)
+        : Math.min(window.devicePixelRatio || 1, 2.0);
+    const pr = this.isSoftwareGl ? 1 : this.isMobile ? Math.min(rawPr, 1.25) : rawPr;
     this.renderer.setPixelRatio(pr);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && q !== 'very_low' && q !== 'low';
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isMobile && q !== 'very_low' && q !== 'low';
     this.world.cloudGroup.visible = q !== 'very_low';
     const farDist = q === 'very_low' ? 24000 : q === 'low' ? 32000 : q === 'medium' ? 42000 : 58000;
     this.camera.far = farDist;
@@ -1096,7 +1129,13 @@ export class FlightEngine {
       this.routeGateGroup.visible = false;
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (!this.contextLost) {
+      try {
+        this.renderer.render(this.scene, this.camera);
+      } catch {
+        // Avoid locking UI loop on transient mobile GL errors
+      }
+    }
 
     // Emit telemetry to React HUD at ~18 Hz (zero per-frame React overhead)
     this.telemetryAccum += dt;
@@ -1120,6 +1159,7 @@ export class FlightEngine {
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
     this.audio.dispose();
     this.cockpit.dispose();
     this.aircraftRig.dispose();

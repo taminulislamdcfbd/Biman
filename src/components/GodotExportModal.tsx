@@ -25,10 +25,10 @@ export const GodotExportModal: React.FC<GodotExportModalProps> = ({ onClose }) =
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60 p-4">
       <div
-        className="flex max-h-[88vh] w-full max-w-5xl flex-col rounded border border-slate-400/20 text-slate-100"
+        className="flex max-h-[94dvh] w-full max-w-5xl flex-col rounded border border-slate-400/20 text-slate-100"
         style={{ backgroundColor: 'rgba(11, 17, 23, 0.97)' }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-400/15 px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-400/15 px-4 py-3 sm:px-6 sm:py-4">
           <div>
             <h2 className="font-display text-2xl font-bold text-white">Android APK ও Godot 4.x প্রজেক্ট</h2>
             <div className="text-xs text-slate-400">
@@ -50,8 +50,8 @@ export const GodotExportModal: React.FC<GodotExportModalProps> = ({ onClose }) =
           </div>
         </div>
 
-        <div className="grid flex-1 grid-cols-1 overflow-hidden md:grid-cols-12">
-          <div className="bfs-scroll border-b border-slate-400/15 p-3 md:col-span-4 md:border-b-0 md:border-r overflow-y-auto space-y-1">
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-12">
+          <div className="bfs-scroll min-h-0 border-b border-slate-400/15 p-3 md:col-span-4 md:border-b-0 md:border-r overflow-y-auto space-y-1">
             {files.map((f) => (
               <button
                 key={f.path}

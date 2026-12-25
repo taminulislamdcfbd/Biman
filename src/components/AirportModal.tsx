@@ -63,10 +63,10 @@ export const AirportModal: React.FC<AirportModalProps> = ({
     return (
       <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/55 p-4">
         <div
-          className="flex max-h-[88vh] w-full max-w-5xl flex-col rounded border border-slate-400/20 text-slate-100"
+          className="flex max-h-[94dvh] w-full max-w-5xl flex-col rounded border border-slate-400/20 text-slate-100"
           style={{ backgroundColor: 'rgba(11, 17, 23, 0.96)' }}
         >
-          <div className="flex items-center justify-between border-b border-slate-400/15 px-6 py-4">
+          <div className="flex items-center justify-between border-b border-slate-400/15 px-4 py-3 sm:px-6 sm:py-4">
             <div>
               <h2 className="font-display text-2xl font-bold text-white">Missions &amp; Flight Training</h2>
               <div className="text-xs text-slate-400">
@@ -78,7 +78,7 @@ export const AirportModal: React.FC<AirportModalProps> = ({
             </button>
           </div>
 
-          <div className="bfs-scroll grid flex-1 grid-cols-1 gap-4 overflow-y-auto p-6 md:grid-cols-2">
+          <div className="bfs-scroll grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 sm:p-6 md:grid-cols-2">
             {MISSIONS.map((m) => {
               const done = profile.completedMissionIds.includes(m.id);
               return (
@@ -182,10 +182,10 @@ export const AirportModal: React.FC<AirportModalProps> = ({
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/55 p-4">
       <div
-        className="flex max-h-[88vh] w-full max-w-5xl flex-col rounded border border-slate-400/20 text-slate-100"
+        className="flex max-h-[94dvh] w-full max-w-5xl flex-col rounded border border-slate-400/20 text-slate-100"
         style={{ backgroundColor: 'rgba(11, 17, 23, 0.96)' }}
       >
-        <div className="flex items-center justify-between border-b border-slate-400/15 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-slate-400/15 px-4 py-3 sm:px-6 sm:py-4">
           <div>
             <h2 className="font-display text-2xl font-bold text-white">Bangladesh Airports &amp; Route Map</h2>
             <div className="font-mono-num text-xs text-slate-400">
@@ -197,7 +197,7 @@ export const AirportModal: React.FC<AirportModalProps> = ({
           </button>
         </div>
 
-        <div className="grid flex-1 grid-cols-1 gap-6 overflow-hidden p-6 lg:grid-cols-12">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 sm:gap-6 overflow-hidden p-4 sm:p-6 lg:grid-cols-12">
           {/* Geographic SVG Map */}
           <div className="hidden lg:flex lg:col-span-5 flex-col items-center justify-center rounded border border-slate-500/20 bg-[#0c1620] p-4">
             <svg viewBox="0 0 340 410" className="w-full max-w-[330px]">
@@ -310,7 +310,7 @@ export const AirportModal: React.FC<AirportModalProps> = ({
           </div>
 
           {/* Scrollable Airport & Landmarks Fast-Travel List */}
-          <div className="bfs-scroll lg:col-span-7 space-y-2.5 overflow-y-auto pr-1">
+          <div className="bfs-scroll min-h-0 lg:col-span-7 space-y-2.5 overflow-y-auto pr-1">
             {AIRPORTS.map((ap) => (
               <AirportCard key={ap.icao} ap={ap} />
             ))}

@@ -797,7 +797,7 @@ export function buildBangladeshWorld(scene: THREE.Scene, maxAnisotropy: number):
     padGeo.computeVertexNormals();
     const pad = new THREE.Mesh(padGeo, cityGroundMat);
     pad.position.set(p.x, 0, p.z);
-    pad.receiveShadow = true;
+    pad.receiveShadow = false;
     group.add(pad);
 
     // Scenic urban lake (Hatirjheel) right inside central Dhaka

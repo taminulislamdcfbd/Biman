@@ -113,6 +113,7 @@ export default function App() {
   const [mpChat, setMpChat] = useState<ChatMessage[]>([]);
   const [mpError, setMpError] = useState<string | null>(null);
   const [isMobilePortrait, setIsMobilePortrait] = useState(false);
+  const [engineError, setEngineError] = useState<string | null>(null);
 
   useEffect(() => {
     const checkOrient = () => {
@@ -146,54 +147,61 @@ export default function App() {
   mpRoomRef.current = mpCurrentRoom;
   mpSelfIdRef.current = mpSelfId;
 
-  // Mount Three.js Flight Engine once
+  // Mount Three.js Flight Engine once (safely guarded so UI always stays responsive)
   useEffect(() => {
     const mount = canvasMountRef.current;
     if (!mount) return;
     const spec = AIRCRAFT_BY_ID[selectedAircraftId] ?? AIRCRAFT_BY_ID[DEFAULT_AIRCRAFT_ID];
+    let engine: FlightEngine | null = null;
 
-    const engine = new FlightEngine(mount, spec, settings, {
-      onTelemetry: (t) => {
-        setTelemetry(t);
-        const now = performance.now();
-        if (mpRoomRef.current && mpClientRef.current && now - lastMpSendRef.current > 95) {
-          lastMpSendRef.current = now;
-          mpClientRef.current.sendState(t, profileRef.current.callsign, selectedAircraftRef.current);
-        }
-      },
-      onTouchdown: (fpm, rating, airportIcao) => {
-        setLandingResult({ fpm, rating, airport: airportIcao });
-        setProfile((prev) =>
-          recordFlightLanding(prev, {
-            id: `${Date.now()}`,
-            timestamp: Date.now(),
-            aircraftId: selectedAircraftRef.current,
-            fromIcao: departureRef.current,
-            toIcao: airportIcao ?? destRef.current,
-            durationSec: engineRef.current?.getTelemetrySnapshot().flightTimeSec ?? 60,
-            landingFpm: fpm,
-            rating: rating as 'Butter' | 'Smooth' | 'Firm' | 'Hard',
-            missionId: activeMissionRef.current?.id,
-          })
-        );
-      },
-      onMissionComplete: (missionId, fpm, rating) => {
-        setLandingResult({ fpm, rating, airport: destRef.current, missionComplete: true });
-        setProfile((prev) => {
-          if (prev.completedMissionIds.includes(missionId)) return prev;
-          const next = {
-            ...prev,
-            completedMissionIds: [...prev.completedMissionIds, missionId],
-          };
-          saveProfile(next);
-          return next;
-        });
-      },
-    });
-    engineRef.current = engine;
+    try {
+      engine = new FlightEngine(mount, spec, settings, {
+        onTelemetry: (t) => {
+          setTelemetry(t);
+          const now = performance.now();
+          if (mpRoomRef.current && mpClientRef.current && now - lastMpSendRef.current > 95) {
+            lastMpSendRef.current = now;
+            mpClientRef.current.sendState(t, profileRef.current.callsign, selectedAircraftRef.current);
+          }
+        },
+        onTouchdown: (fpm, rating, airportIcao) => {
+          setLandingResult({ fpm, rating, airport: airportIcao });
+          setProfile((prev) =>
+            recordFlightLanding(prev, {
+              id: `${Date.now()}`,
+              timestamp: Date.now(),
+              aircraftId: selectedAircraftRef.current,
+              fromIcao: departureRef.current,
+              toIcao: airportIcao ?? destRef.current,
+              durationSec: engineRef.current?.getTelemetrySnapshot().flightTimeSec ?? 60,
+              landingFpm: fpm,
+              rating: rating as 'Butter' | 'Smooth' | 'Firm' | 'Hard',
+              missionId: activeMissionRef.current?.id,
+            })
+          );
+        },
+        onMissionComplete: (missionId, fpm, rating) => {
+          setLandingResult({ fpm, rating, airport: destRef.current, missionComplete: true });
+          setProfile((prev) => {
+            if (prev.completedMissionIds.includes(missionId)) return prev;
+            const next = {
+              ...prev,
+              completedMissionIds: [...prev.completedMissionIds, missionId],
+            };
+            saveProfile(next);
+            return next;
+          });
+        },
+      });
+      engineRef.current = engine;
+      setEngineError(null);
+    } catch (err) {
+      console.error('FlightEngine init failed:', err);
+      setEngineError('আপনার ডিভাইসে 3D WebGL চালু করা যায়নি। Chrome/WebView আপডেট করে পুনরায় চেষ্টা করুন।');
+    }
 
     return () => {
-      engine.dispose();
+      engine?.dispose();
       engineRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -324,9 +332,23 @@ export default function App() {
     : null;
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#0b1117]">
+    <div
+      className="relative h-full w-full overflow-hidden"
+      style={{
+        background: 'linear-gradient(180deg, #1b3a5c 0%, #3d6b8e 48%, #2b4a3e 100%)',
+      }}
+    >
       {/* Permanent isolated WebGL 3D Canvas Container */}
       <div ref={canvasMountRef} className="fixed inset-0 z-0 h-full w-full" />
+
+      {engineError && (
+        <div
+          className="fixed bottom-3 right-3 z-50 max-w-xs rounded border border-amber-500/60 px-3 py-2 text-xs text-amber-100"
+          style={{ backgroundColor: 'rgba(11, 17, 23, 0.94)' }}
+        >
+          {engineError}
+        </div>
+      )}
 
       {/* Main Menu Overlay (over live 3D rotating showcase) */}
       {screen === 'menu' && (
