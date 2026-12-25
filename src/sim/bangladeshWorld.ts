@@ -1,0 +1,961 @@
+import * as THREE from 'three';
+import { AIRPORTS, CITIES, LANDMARKS, RIVERS } from '../data/airports';
+import { latLonToWorld } from './coords';
+import {
+  createBuildingFacadeTexture,
+  createCloudTexture,
+  createRunwayTexture,
+  createTerrainTexture,
+  createWaterTexture,
+  getGroundHeight,
+} from './textures';
+import { TimeOfDayPreset, WeatherType } from '../types/sim';
+
+export interface BangladeshWorldRig {
+  group: THREE.Group;
+  cloudGroup: THREE.Group;
+  nightLightsGroup: THREE.Group;
+  rainPoints: THREE.Points;
+  skyMesh: THREE.Mesh;
+  starsPoints: THREE.Points;
+  sunLight: THREE.DirectionalLight;
+  hemiLight: THREE.HemisphereLight;
+  fillLight: THREE.DirectionalLight;
+  waterMat: THREE.MeshStandardMaterial;
+  applyEnvironment: (time: TimeOfDayPreset, weather: WeatherType) => void;
+  updateDynamic: (time: number, dt: number, aircraftPos: THREE.Vector3, weather: WeatherType) => void;
+  dispose: () => void;
+}
+
+const SKY_PRESETS: Record<
+  TimeOfDayPreset,
+  {
+    zenith: number;
+    horizon: number;
+    sunColor: number;
+    sunIntensity: number;
+    sunElevDeg: number;
+    sunAzimDeg: number;
+    hemiSky: number;
+    hemiGround: number;
+    hemiIntensity: number;
+    fogColor: number;
+    stars: number;
+    lightsOn: boolean;
+  }
+> = {
+  sunrise: {
+    zenith: 0x2c4b75,
+    horizon: 0xf2a679,
+    sunColor: 0xffc68a,
+    sunIntensity: 2.0,
+    sunElevDeg: 11,
+    sunAzimDeg: 95,
+    hemiSky: 0xd9a89a,
+    hemiGround: 0x2f3b28,
+    hemiIntensity: 0.72,
+    fogColor: 0xe6ad8a,
+    stars: 0.12,
+    lightsOn: true,
+  },
+  morning: {
+    zenith: 0x2d69a8,
+    horizon: 0xb7d4ea,
+    sunColor: 0xfff5e0,
+    sunIntensity: 2.6,
+    sunElevDeg: 34,
+    sunAzimDeg: 112,
+    hemiSky: 0xaad0ee,
+    hemiGround: 0x3b4d30,
+    hemiIntensity: 0.95,
+    fogColor: 0xbcd6e8,
+    stars: 0,
+    lightsOn: false,
+  },
+  noon: {
+    zenith: 0x1e5ea8,
+    horizon: 0xbfd9ec,
+    sunColor: 0xffffff,
+    sunIntensity: 2.9,
+    sunElevDeg: 68,
+    sunAzimDeg: 180,
+    hemiSky: 0xb8dcf5,
+    hemiGround: 0x45583a,
+    hemiIntensity: 1.05,
+    fogColor: 0xc2d8e8,
+    stars: 0,
+    lightsOn: false,
+  },
+  afternoon: {
+    zenith: 0x2b629e,
+    horizon: 0xdccbb8,
+    sunColor: 0xffe4bc,
+    sunIntensity: 2.5,
+    sunElevDeg: 28,
+    sunAzimDeg: 245,
+    hemiSky: 0xcad6e2,
+    hemiGround: 0x444e34,
+    hemiIntensity: 0.9,
+    fogColor: 0xd4ccbe,
+    stars: 0,
+    lightsOn: false,
+  },
+  sunset: {
+    zenith: 0x1e2c52,
+    horizon: 0xe07b58,
+    sunColor: 0xff8c52,
+    sunIntensity: 1.9,
+    sunElevDeg: 7,
+    sunAzimDeg: 268,
+    hemiSky: 0xa96f6e,
+    hemiGround: 0x25241f,
+    hemiIntensity: 0.65,
+    fogColor: 0xba755e,
+    stars: 0.25,
+    lightsOn: true,
+  },
+  night: {
+    zenith: 0x050a14,
+    horizon: 0x132032,
+    sunColor: 0x6c8bb8,
+    sunIntensity: 0.42,
+    sunElevDeg: 38,
+    sunAzimDeg: 220,
+    hemiSky: 0x1e2f48,
+    hemiGround: 0x0c1318,
+    hemiIntensity: 0.35,
+    fogColor: 0x0e1826,
+    stars: 0.95,
+    lightsOn: true,
+  },
+};
+
+export function buildBangladeshWorld(scene: THREE.Scene, maxAnisotropy: number): BangladeshWorldRig {
+  const group = new THREE.Group();
+  const nightLightsGroup = new THREE.Group();
+  const disposables: Array<{ dispose: () => void }> = [];
+
+  const track = <T extends { dispose: () => void }>(item: T): T => {
+    disposables.push(item);
+    return item;
+  };
+
+  // ==================== 1. SKY DOME SHADER ====================
+  const skyUniforms = {
+    uZenith: { value: new THREE.Color(SKY_PRESETS.morning.zenith) },
+    uHorizon: { value: new THREE.Color(SKY_PRESETS.morning.horizon) },
+    uSunDir: { value: new THREE.Vector3(0.6, 0.5, 0.3).normalize() },
+    uSunColor: { value: new THREE.Color(SKY_PRESETS.morning.sunColor) },
+  };
+  const skyGeo = track(new THREE.SphereGeometry(52000, 32, 20));
+  const skyMat = track(
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: skyUniforms,
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uZenith;
+        uniform vec3 uHorizon;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        varying vec3 vWorldDir;
+        void main() {
+          vec3 d = normalize(vWorldDir);
+          float h = clamp(d.y, 0.0, 1.0);
+          // Rayleigh sky gradient + realistic humid tropical Bangladesh horizon haze band
+          vec3 col = mix(uHorizon, uZenith, pow(h, 0.42));
+          float hazeBand = exp(-abs(d.y) * 9.5);
+          col = mix(col, uHorizon * 1.06, hazeBand * 0.55);
+          float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
+          // Soft Mie forward scattering halo around sun
+          col += uSunColor * pow(sunDot, 6.0) * 0.22;
+          col += uSunColor * pow(sunDot, 42.0) * 0.35;
+          col += uSunColor * pow(sunDot, 600.0) * 1.45;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    })
+  );
+  const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+  group.add(skyMesh);
+
+  // Night stars
+  const starPositions = new Float32Array(1200 * 3);
+  for (let i = 0; i < 1200; i++) {
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(Math.random() * 0.92 + 0.08);
+    const r = 46000;
+    starPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+    starPositions[i * 3 + 1] = r * Math.cos(phi);
+    starPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+  }
+  const starGeo = track(new THREE.BufferGeometry());
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+  const starMat = track(
+    new THREE.PointsMaterial({ color: 0xe2ecff, size: 120, sizeAttenuation: true, transparent: true, opacity: 0, fog: false })
+  );
+  const starsPoints = new THREE.Points(starGeo, starMat);
+  group.add(starsPoints);
+
+  // ==================== 2. LIGHTING RIG ====================
+  const sunLight = new THREE.DirectionalLight(0xfff5e0, 2.6);
+  sunLight.position.set(1200, 1800, 800);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.width = 2048;
+  sunLight.shadow.mapSize.height = 2048;
+  const sd = 240;
+  sunLight.shadow.camera.left = -sd;
+  sunLight.shadow.camera.right = sd;
+  sunLight.shadow.camera.top = sd;
+  sunLight.shadow.camera.bottom = -sd;
+  sunLight.shadow.camera.near = 200;
+  sunLight.shadow.camera.far = 4200;
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 0.04;
+  group.add(sunLight);
+  group.add(sunLight.target);
+
+  const hemiLight = new THREE.HemisphereLight(0xaad0ee, 0x3b4d30, 0.95);
+  group.add(hemiLight);
+
+  const fillLight = new THREE.DirectionalLight(0x88b4e6, 0.45);
+  fillLight.position.set(-1000, 600, -1000);
+  group.add(fillLight);
+
+  // ==================== 3. BANGLADESH TERRAIN MESH ====================
+  const terrainMaps = createTerrainTexture(maxAnisotropy);
+  const terrainTex = track(terrainMaps.map);
+  const terrainBump = track(terrainMaps.bumpMap);
+  const terrainSize = 84000;
+  const terrainSegs = 128;
+  const terrainGeo = track(new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs));
+  terrainGeo.rotateX(-Math.PI / 2);
+
+  const posAttr = terrainGeo.attributes.position;
+  const colors = new Float32Array(posAttr.count * 3);
+  const tmpColor = new THREE.Color();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const x = posAttr.getX(i);
+    const z = posAttr.getZ(i);
+    const h = getGroundHeight(x, z);
+    posAttr.setY(i, h);
+
+    // Subtle photographic desaturated earth biome tinting
+    if (h < 1.2 && z > 23500) {
+      tmpColor.setHex(0xd4be94); // sandy Cox's Bazar coast
+    } else if (x < -4000 && z > 18000) {
+      tmpColor.setHex(0x5b7654); // Sundarbans mangrove canopy
+    } else if (h > 95) {
+      tmpColor.setHex(0x647d58); // Hill Tracts / Sylhet tea slopes
+    } else if (h > 35) {
+      tmpColor.setHex(0x7c9068);
+    } else {
+      tmpColor.setHex(0xc4cbb8); // neutral satellite multiplier letting high-res texture shine
+    }
+    colors[i * 3] = tmpColor.r;
+    colors[i * 3 + 1] = tmpColor.g;
+    colors[i * 3 + 2] = tmpColor.b;
+  }
+  terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  terrainGeo.computeVertexNormals();
+
+  const terrainMat = track(
+    new THREE.MeshStandardMaterial({
+      map: terrainTex,
+      bumpMap: terrainBump,
+      bumpScale: 1.6,
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.02,
+    })
+  );
+  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  terrainMesh.receiveShadow = true;
+  group.add(terrainMesh);
+
+  // Bay of Bengal Ocean Plane with specular ripple reflections
+  const waterMaps = createWaterTexture(maxAnisotropy);
+  const waterTex = track(waterMaps.map);
+  const waterBump = track(waterMaps.bumpMap);
+  const waterMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x164657,
+      map: waterTex,
+      bumpMap: waterBump,
+      bumpScale: 0.45,
+      roughness: 0.16,
+      metalness: 0.42,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.14,
+    })
+  );
+  const oceanGeo = track(new THREE.PlaneGeometry(110000, 110000));
+  oceanGeo.rotateX(-Math.PI / 2);
+  const ocean = new THREE.Mesh(oceanGeo, waterMat);
+  ocean.position.y = 0.2;
+  ocean.receiveShadow = true;
+  group.add(ocean);
+
+  // ==================== 4. MAJOR BANGLADESH RIVERS ====================
+  RIVERS.forEach((river) => {
+    const pts = river.points.map(([lat, lon]) => {
+      const p = latLonToWorld(lat, lon);
+      return new THREE.Vector3(p.x, getGroundHeight(p.x, p.z) + 0.65, p.z);
+    });
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const segs = 48;
+    const sampled = curve.getPoints(segs);
+    const hw = river.widthM * 0.5;
+    const verts: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+
+    for (let i = 0; i < sampled.length; i++) {
+      const cur = sampled[i];
+      const next = sampled[Math.min(sampled.length - 1, i + 1)];
+      const prev = sampled[Math.max(0, i - 1)];
+      const tx = next.x - prev.x;
+      const tz = next.z - prev.z;
+      const len = Math.hypot(tx, tz) || 1;
+      const nx = -tz / len;
+      const nz = tx / len;
+      const lx = cur.x + nx * hw;
+      const lz = cur.z + nz * hw;
+      const rx = cur.x - nx * hw;
+      const rz = cur.z - nz * hw;
+      const y = Math.max(1.0, Math.min(getGroundHeight(cur.x, cur.z) + 0.85, 22));
+      verts.push(lx, y, lz, rx, y, rz);
+      const vCoord = i / sampled.length;
+      uvs.push(0, vCoord * 8, 1, vCoord * 8);
+      if (i < sampled.length - 1) {
+        const b = i * 2;
+        indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+    const rGeo = track(new THREE.BufferGeometry());
+    rGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    rGeo.setIndex(indices);
+    rGeo.computeVertexNormals();
+    const riverMesh = new THREE.Mesh(rGeo, waterMat);
+    riverMesh.receiveShadow = true;
+    group.add(riverMesh);
+  });
+
+  // Shared materials for airports & landmarks
+  const concreteMat = track(new THREE.MeshStandardMaterial({ color: 0xbec3c6, roughness: 0.88, metalness: 0.04 }));
+  const tarmacMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.9, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  const glassMat = track(new THREE.MeshStandardMaterial({ color: 0x2f5368, roughness: 0.14, metalness: 0.72 }));
+  const whiteMat = track(new THREE.MeshStandardMaterial({ color: 0xe6e8ea, roughness: 0.72, metalness: 0.05 }));
+  const steelMat = track(new THREE.MeshStandardMaterial({ color: 0x5c6870, roughness: 0.42, metalness: 0.68 }));
+  const facadeTex = track(createBuildingFacadeTexture('#a8b0b6', '#283d4d', 12, 8, maxAnisotropy));
+  const towerMat = track(new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.52, metalness: 0.25 }));
+
+  const edgeLightMat = track(new THREE.MeshBasicMaterial({ color: 0xfff3c4 }));
+  const threshLightMat = track(new THREE.MeshBasicMaterial({ color: 0x22e56b }));
+  const endLightMat = track(new THREE.MeshBasicMaterial({ color: 0xff3b30 }));
+  const lightBulbGeo = track(new THREE.SphereGeometry(1.8, 6, 6));
+
+  // ==================== 5. BUILD ALL 8 BANGLADESH AIRPORTS ====================
+  AIRPORTS.forEach((ap) => {
+    const pos = latLonToWorld(ap.lat, ap.lon);
+    const elev = ap.elevationFt * 0.3048;
+    const apGroup = new THREE.Group();
+    apGroup.position.set(pos.x, elev, pos.z);
+    // Align runway -Z toward runwayHeadingDeg
+    apGroup.rotation.y = (-ap.runwayHeadingDeg * Math.PI) / 180;
+
+    // Paved runway with crisp weathered markings & rubber skid roughness glare
+    const rwyMaps = createRunwayTexture(ap.runwayDesignator, maxAnisotropy);
+    const rwyTex = track(rwyMaps.map);
+    const rwyRough = track(rwyMaps.roughnessMap);
+    const rwyMat = track(
+      new THREE.MeshStandardMaterial({
+        map: rwyTex,
+        roughnessMap: rwyRough,
+        roughness: 1.0,
+        metalness: 0.08,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    );
+    const rwyGeo = track(new THREE.PlaneGeometry(ap.runwayWidthM, ap.runwayLengthM));
+    rwyGeo.rotateX(-Math.PI / 2);
+    const rwy = new THREE.Mesh(rwyGeo, rwyMat);
+    rwy.position.y = 0.22;
+    rwy.receiveShadow = true;
+    apGroup.add(rwy);
+
+    // Graded grassy shoulder strip
+    const shoulderMat = track(new THREE.MeshStandardMaterial({ color: 0x4b6a3a, roughness: 0.98 }));
+    const shGeo = track(new THREE.PlaneGeometry(ap.runwayWidthM + 190, ap.runwayLengthM + 360));
+    shGeo.rotateX(-Math.PI / 2);
+    const sh = new THREE.Mesh(shGeo, shoulderMat);
+    sh.position.y = 0.08;
+    sh.receiveShadow = true;
+    apGroup.add(sh);
+
+    // Parallel taxiway + apron
+    const taxiGeo = track(new THREE.PlaneGeometry(24, ap.runwayLengthM * 0.85));
+    taxiGeo.rotateX(-Math.PI / 2);
+    const taxi = new THREE.Mesh(taxiGeo, tarmacMat);
+    taxi.position.set(115, 0.16, 0);
+    taxi.receiveShadow = true;
+    apGroup.add(taxi);
+
+    const apronGeo = track(new THREE.PlaneGeometry(180, Math.min(540, ap.runwayLengthM * 0.22)));
+    apronGeo.rotateX(-Math.PI / 2);
+    const apron = new THREE.Mesh(apronGeo, tarmacMat);
+    apron.position.set(220, 0.18, 0);
+    apron.receiveShadow = true;
+    apGroup.add(apron);
+
+    // Terminal connectors
+    [-ap.runwayLengthM * 0.36, 0, ap.runwayLengthM * 0.36].forEach((tz) => {
+      const connGeo = track(new THREE.PlaneGeometry(98, 22));
+      connGeo.rotateX(-Math.PI / 2);
+      const conn = new THREE.Mesh(connGeo, tarmacMat);
+      conn.position.set(70, 0.17, tz);
+      apGroup.add(conn);
+    });
+
+    // Main Terminal building
+    const termH = ap.hasTerminal3 ? 22 : 13;
+    const termW = ap.hasTerminal3 ? 85 : 44;
+    const termL = ap.hasTerminal3 ? 320 : 120;
+    const termGeo = track(new THREE.BoxGeometry(termW, termH, termL));
+    const term = new THREE.Mesh(termGeo, concreteMat);
+    term.position.set(345, termH * 0.5, 0);
+    term.castShadow = true;
+    term.receiveShadow = true;
+    apGroup.add(term);
+
+    const termGlass = new THREE.Mesh(track(new THREE.BoxGeometry(2.5, termH * 0.58, termL * 0.92)), glassMat);
+    termGlass.position.set(345 - termW * 0.5 - 0.5, termH * 0.5, 0);
+    apGroup.add(termGlass);
+
+    // Iconic Hazrat Shahjalal Terminal 3 lotus roof canopy
+    if (ap.hasTerminal3) {
+      const canopyGeo = track(new THREE.CylinderGeometry(72, 86, 8, 24, 1, false, 0, Math.PI * 2));
+      const canopy = new THREE.Mesh(canopyGeo, whiteMat);
+      canopy.scale.set(0.85, 0.75, 2.4);
+      canopy.position.set(345, termH + 4, 240);
+      canopy.castShadow = true;
+      apGroup.add(canopy);
+    }
+
+    // Air Traffic Control Tower
+    const towerH = ap.icao === 'VGHS' ? 58 : 34;
+    const shaft = new THREE.Mesh(track(new THREE.CylinderGeometry(4.2, 6.2, towerH, 10)), whiteMat);
+    shaft.position.set(325, towerH * 0.5, -termL * 0.65);
+    shaft.castShadow = true;
+    apGroup.add(shaft);
+
+    const cab = new THREE.Mesh(track(new THREE.CylinderGeometry(11.5, 7.2, 9, 10)), glassMat);
+    cab.position.set(325, towerH + 4, -termL * 0.65);
+    apGroup.add(cab);
+
+    const cap = new THREE.Mesh(track(new THREE.CylinderGeometry(13, 12.2, 3, 10)), whiteMat);
+    cap.position.set(325, towerH + 9.5, -termL * 0.65);
+    apGroup.add(cap);
+
+    // Hangars
+    for (let h = 0; h < 2; h++) {
+      const hang = new THREE.Mesh(track(new THREE.BoxGeometry(58, 18, 68)), steelMat);
+      hang.position.set(320, 9, termL * 0.68 + h * 92 + (ap.hasTerminal3 ? 280 : 40));
+      hang.castShadow = true;
+      apGroup.add(hang);
+    }
+
+    // Runway Edge Lights + Threshold + Approach Bars (visible at night/fog)
+    const rwyLights = new THREE.Group();
+    rwyLights.position.set(pos.x, elev + 1.5, pos.z);
+    rwyLights.rotation.y = (-ap.runwayHeadingDeg * Math.PI) / 180;
+    const halfL = ap.runwayLengthM * 0.5;
+    const halfW = ap.runwayWidthM * 0.5 + 3;
+    const steps = 14;
+    for (let i = 0; i <= steps; i++) {
+      const lz = -halfL + (i / steps) * ap.runwayLengthM;
+      const bL = new THREE.Mesh(lightBulbGeo, edgeLightMat);
+      bL.position.set(-halfW, 0, lz);
+      rwyLights.add(bL);
+      const bR = new THREE.Mesh(lightBulbGeo, edgeLightMat);
+      bR.position.set(halfW, 0, lz);
+      rwyLights.add(bR);
+    }
+    // Threshold & approach lights
+    for (let k = -3; k <= 3; k++) {
+      const tl1 = new THREE.Mesh(lightBulbGeo, threshLightMat);
+      tl1.position.set(k * 6.5, 0, halfL + 4);
+      rwyLights.add(tl1);
+      const tl2 = new THREE.Mesh(lightBulbGeo, endLightMat);
+      tl2.position.set(k * 6.5, 0, -halfL - 4);
+      rwyLights.add(tl2);
+    }
+    for (let a = 1; a <= 6; a++) {
+      const al = new THREE.Mesh(lightBulbGeo, edgeLightMat);
+      al.position.set(0, 0.5, halfL + a * 55);
+      rwyLights.add(al);
+    }
+    nightLightsGroup.add(rwyLights);
+
+    group.add(apGroup);
+  });
+
+  // ==================== 6. ICONIC REAL BANGLADESH LANDMARKS ====================
+  LANDMARKS.forEach((lm) => {
+    const p = latLonToWorld(lm.lat, lm.lon);
+    const groundY = getGroundHeight(p.x, p.z);
+    const lg = new THREE.Group();
+    lg.position.set(p.x, groundY, p.z);
+    if (lm.headingDeg) lg.rotation.y = (-lm.headingDeg * Math.PI) / 180;
+
+    if (lm.type === 'parliament') {
+      // Jatiya Sangsad Bhaban — Louis Kahn's iconic octagonal concrete Parliament & lake
+      const lakeGeo = track(new THREE.RingGeometry(95, 165, 24));
+      lakeGeo.rotateX(-Math.PI / 2);
+      const lake = new THREE.Mesh(lakeGeo, waterMat);
+      lake.position.y = 0.6;
+      lg.add(lake);
+
+      const core = new THREE.Mesh(track(new THREE.CylinderGeometry(72, 74, 52, 8)), concreteMat);
+      core.position.y = 26;
+      core.castShadow = true;
+      lg.add(core);
+
+      const crown = new THREE.Mesh(track(new THREE.CylinderGeometry(38, 42, 66, 8)), whiteMat);
+      crown.position.y = 33;
+      lg.add(crown);
+
+      // 8 outer prism blocks around central plaza
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * Math.PI * 2) / 8;
+        const block = new THREE.Mesh(track(new THREE.BoxGeometry(36, 44, 24)), concreteMat);
+        block.position.set(Math.cos(ang) * 74, 22, Math.sin(ang) * 74);
+        block.rotation.y = -ang;
+        lg.add(block);
+      }
+    } else if (lm.type === 'bridge_padma') {
+      // Padma Multipurpose Bridge — iconic multi-span double-deck steel truss
+      const spanCount = 14;
+      const spanLen = 92;
+      const totalLen = spanCount * spanLen;
+      const deckY = 24;
+
+      const deck = new THREE.Mesh(track(new THREE.BoxGeometry(22, 4, totalLen)), concreteMat);
+      deck.position.y = deckY;
+      deck.castShadow = true;
+      lg.add(deck);
+
+      for (let i = 0; i <= spanCount; i++) {
+        const pz = -totalLen * 0.5 + i * spanLen;
+        const pier = new THREE.Mesh(track(new THREE.CylinderGeometry(5.5, 7.5, deckY + 12, 8)), concreteMat);
+        pier.position.set(0, (deckY - 10) * 0.5, pz);
+        lg.add(pier);
+
+        if (i < spanCount) {
+          // Iconic grey-steel truss arches above deck
+          [-9.5, 9.5].forEach((tx) => {
+            const topBeam = new THREE.Mesh(track(new THREE.BoxGeometry(1.6, 1.8, spanLen)), steelMat);
+            topBeam.position.set(tx, deckY + 14, pz + spanLen * 0.5);
+            lg.add(topBeam);
+            const diag1 = new THREE.Mesh(track(new THREE.BoxGeometry(1.2, 1.2, spanLen * 0.62)), steelMat);
+            diag1.position.set(tx, deckY + 7, pz + spanLen * 0.28);
+            diag1.rotation.x = 0.42;
+            lg.add(diag1);
+            const diag2 = new THREE.Mesh(track(new THREE.BoxGeometry(1.2, 1.2, spanLen * 0.62)), steelMat);
+            diag2.position.set(tx, deckY + 7, pz + spanLen * 0.72);
+            diag2.rotation.x = -0.42;
+            lg.add(diag2);
+          });
+        }
+      }
+    } else if (lm.type === 'bridge_jamuna') {
+      // Jamuna Multipurpose Bridge — long sleek concrete box-girder
+      const totalLen = 1100;
+      const deck = new THREE.Mesh(track(new THREE.BoxGeometry(18, 3.5, totalLen)), concreteMat);
+      deck.position.y = 18;
+      lg.add(deck);
+      for (let i = -8; i <= 8; i++) {
+        const pier = new THREE.Mesh(track(new THREE.CylinderGeometry(4, 5.2, 26, 8)), concreteMat);
+        pier.position.set(0, 7, i * 65);
+        lg.add(pier);
+      }
+    } else if (lm.type === 'memorial') {
+      // Jatiyo Sriti Soudho (National Martyrs' Memorial, Savar) — 7 ascending triangular planes
+      const pool = new THREE.Mesh(track(new THREE.PlaneGeometry(180, 70)), waterMat);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(0, 0.5, 65);
+      lg.add(pool);
+
+      for (let i = 0; i < 7; i++) {
+        const h = 28 + i * 16;
+        const w = 110 - i * 13;
+        const spire = new THREE.Mesh(track(new THREE.ConeGeometry(w * 0.42, h, 3)), whiteMat);
+        spire.position.set(0, h * 0.5, -i * 12);
+        spire.scale.set(1.0, 1.0, 0.25);
+        spire.castShadow = true;
+        lg.add(spire);
+      }
+    } else if (lm.type === 'port') {
+      // Chattogram Sea Port — container stacks, gantry cranes & docked cargo vessel
+      const quay = new THREE.Mesh(track(new THREE.BoxGeometry(180, 6, 620)), concreteMat);
+      quay.position.set(60, 2, 0);
+      lg.add(quay);
+
+      const contColors = [0xc94238, 0x20608a, 0x0a7a58, 0xd8962e, 0x4b5563];
+      for (let c = 0; c < 18; c++) {
+        const cm = track(new THREE.MeshStandardMaterial({ color: contColors[c % contColors.length], roughness: 0.72 }));
+        const stack = new THREE.Mesh(track(new THREE.BoxGeometry(26, 12 + (c % 3) * 5, 42)), cm);
+        stack.position.set(85 + (c % 3) * 32, 10, -240 + Math.floor(c / 3) * 85);
+        lg.add(stack);
+      }
+
+      // Iconic blue-orange gantry cranes
+      const craneMat = track(new THREE.MeshStandardMaterial({ color: 0x1e5c8f, roughness: 0.45, metalness: 0.55 }));
+      for (let g = 0; g < 5; g++) {
+        const gz = -220 + g * 105;
+        const leg = new THREE.Mesh(track(new THREE.BoxGeometry(12, 48, 8)), craneMat);
+        leg.position.set(-18, 24, gz);
+        lg.add(leg);
+        const boom = new THREE.Mesh(track(new THREE.BoxGeometry(68, 4, 5)), craneMat);
+        boom.position.set(-36, 44, gz);
+        lg.add(boom);
+      }
+
+      // Docked container ship
+      const hull = new THREE.Mesh(track(new THREE.BoxGeometry(36, 16, 195)), steelMat);
+      hull.position.set(-55, 6, -40);
+      lg.add(hull);
+    } else if (lm.type === 'beach') {
+      // Cox's Bazar sandy golden shoreline strip
+      const sandMat = track(new THREE.MeshStandardMaterial({ color: 0xd9c291, roughness: 0.96 }));
+      const strip = new THREE.Mesh(track(new THREE.PlaneGeometry(160, 4200)), sandMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.y = 0.85;
+      lg.add(strip);
+    }
+
+    group.add(lg);
+  });
+
+  // ==================== 7. CITY SKYLINES & URBAN CLUSTERS (INSTANCED) ====================
+  const bldgGeo = track(new THREE.BoxGeometry(1, 1, 1));
+  const bldgMatrices: THREE.Matrix4[] = [];
+  const bldgColors: THREE.Color[] = [];
+  const dummy = new THREE.Object3D();
+  const palette = [0xbcc4ca, 0x9aa4ad, 0xc7c2b8, 0x7e8d98, 0xd0d4d6, 0x6c7a85];
+
+  CITIES.forEach((city) => {
+    const p = latLonToWorld(city.lat, city.lon);
+    const count = city.size === 'major' ? (city.name === 'Dhaka' ? 140 : 75) : city.size === 'medium' ? 36 : 18;
+    const spread = city.size === 'major' ? 1400 : city.size === 'medium' ? 680 : 380;
+
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = Math.pow(Math.random(), 0.72) * spread;
+      const bx = p.x + Math.cos(ang) * dist;
+      const bz = p.z + Math.sin(ang) * dist;
+      // Avoid spawning inside airports
+      let tooCloseToAirport = false;
+      for (const ap of AIRPORTS) {
+        const apPos = latLonToWorld(ap.lat, ap.lon);
+        if (Math.hypot(bx - apPos.x, bz - apPos.z) < 1150) {
+          tooCloseToAirport = true;
+          break;
+        }
+      }
+      if (tooCloseToAirport) continue;
+
+      const by = getGroundHeight(bx, bz);
+      const bw = 22 + Math.random() * 44;
+      const bd = 22 + Math.random() * 44;
+      const bh =
+        city.hasSkyline && dist < 480
+          ? 42 + Math.random() * 105
+          : 14 + Math.random() * (city.size === 'major' ? 52 : 26);
+
+      dummy.position.set(bx, by + bh * 0.5 - 1, bz);
+      dummy.rotation.set(0, Math.random() * Math.PI, 0);
+      dummy.scale.set(bw, bh, bd);
+      dummy.updateMatrix();
+      bldgMatrices.push(dummy.matrix.clone());
+      bldgColors.push(new THREE.Color(palette[Math.floor(Math.random() * palette.length)]));
+    }
+  });
+
+  const cityInst = new THREE.InstancedMesh(bldgGeo, towerMat, bldgMatrices.length);
+  bldgMatrices.forEach((m, i) => {
+    cityInst.setMatrixAt(i, m);
+    cityInst.setColorAt(i, bldgColors[i]);
+  });
+  cityInst.instanceMatrix.needsUpdate = true;
+  if (cityInst.instanceColor) cityInst.instanceColor.needsUpdate = true;
+  cityInst.computeBoundingSphere();
+  cityInst.castShadow = false;
+  cityInst.receiveShadow = true;
+  group.add(cityInst);
+
+  // ==================== 8. INSTANCED TREES & SUNDARBANS GROVES ====================
+  const treeGeo = track(new THREE.ConeGeometry(16, 34, 6));
+  const treeMat = track(new THREE.MeshStandardMaterial({ color: 0x3b6332, roughness: 0.94 }));
+  const treeMatrices: THREE.Matrix4[] = [];
+  const treeColors: THREE.Color[] = [];
+  const treeCount = 650;
+  for (let i = 0; i < treeCount; i++) {
+    const tx = (Math.random() - 0.5) * 44000;
+    const tz = (Math.random() - 0.5) * 48000;
+    const ty = getGroundHeight(tx, tz);
+    if (ty < 1.5) continue;
+    let skip = false;
+    for (const ap of AIRPORTS) {
+      const apPos = latLonToWorld(ap.lat, ap.lon);
+      if (Math.hypot(tx - apPos.x, tz - apPos.z) < 1050) {
+        skip = true;
+        break;
+      }
+    }
+    if (skip) continue;
+    const s = 0.75 + Math.random() * 1.1;
+    dummy.position.set(tx, ty + 14 * s, tz);
+    dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
+    dummy.scale.set(s, s, s);
+    dummy.updateMatrix();
+    treeMatrices.push(dummy.matrix.clone());
+    treeColors.push(new THREE.Color().setHSL(0.28 + (Math.random() - 0.5) * 0.06, 0.35, 0.28 + Math.random() * 0.14));
+  }
+  const treeInst = new THREE.InstancedMesh(treeGeo, treeMat, treeMatrices.length);
+  treeMatrices.forEach((m, i) => {
+    treeInst.setMatrixAt(i, m);
+    treeInst.setColorAt(i, treeColors[i]);
+  });
+  treeInst.instanceMatrix.needsUpdate = true;
+  if (treeInst.instanceColor) treeInst.instanceColor.needsUpdate = true;
+  treeInst.computeBoundingSphere();
+  group.add(treeInst);
+
+  // ==================== 9. DYNAMIC CLOUDS ====================
+  const cloudGroup = new THREE.Group();
+  const cloudTex = track(createCloudTexture());
+  const cloudMat = track(
+    new THREE.SpriteMaterial({
+      map: cloudTex,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      color: 0xffffff,
+    })
+  );
+  for (let i = 0; i < 65; i++) {
+    const sprite = new THREE.Sprite(cloudMat);
+    const scale = 650 + Math.random() * 900;
+    sprite.scale.set(scale * 1.7, scale * 0.55, 1);
+    sprite.position.set(
+      (Math.random() - 0.5) * 28000,
+      950 + Math.random() * 1450,
+      (Math.random() - 0.5) * 28000
+    );
+    cloudGroup.add(sprite);
+  }
+  group.add(cloudGroup);
+
+  // ==================== 10. RAIN PARTICLES ====================
+  const rainCount = 900;
+  const rainPositions = new Float32Array(rainCount * 3);
+  for (let i = 0; i < rainCount; i++) {
+    rainPositions[i * 3] = (Math.random() - 0.5) * 260;
+    rainPositions[i * 3 + 1] = Math.random() * 140 - 40;
+    rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 260;
+  }
+  const rainGeo = track(new THREE.BufferGeometry());
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+  const rainMat = track(
+    new THREE.PointsMaterial({
+      color: 0xcde1f5,
+      size: 1.4,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    })
+  );
+  const rainPoints = new THREE.Points(rainGeo, rainMat);
+  rainPoints.visible = false;
+  rainPoints.frustumCulled = false;
+  group.add(rainPoints);
+
+  group.add(nightLightsGroup);
+  scene.add(group);
+
+  let currentTimePreset: TimeOfDayPreset = 'morning';
+  let baseSunIntensity = SKY_PRESETS.morning.sunIntensity;
+  let lightningTimer = 0;
+
+  const applyEnvironment = (time: TimeOfDayPreset, weather: WeatherType) => {
+    currentTimePreset = time;
+    const p = SKY_PRESETS[time];
+    const zenith = new THREE.Color(p.zenith);
+    const horizon = new THREE.Color(p.horizon);
+    const fogCol = new THREE.Color(p.fogColor);
+
+    let fogDensity = 0.000048;
+    let cloudOpacity = 0.5;
+    let sunMul = 1.0;
+
+    if (weather === 'cloudy') {
+      fogDensity = 0.000072;
+      cloudOpacity = 0.85;
+      horizon.lerp(new THREE.Color(0x9ea8b2), 0.45);
+      zenith.lerp(new THREE.Color(0x556270), 0.5);
+      fogCol.copy(horizon);
+      sunMul = 0.68;
+    } else if (weather === 'rain') {
+      fogDensity = 0.00014;
+      cloudOpacity = 0.92;
+      horizon.lerp(new THREE.Color(0x63707d), 0.65);
+      zenith.lerp(new THREE.Color(0x36414c), 0.7);
+      fogCol.copy(horizon);
+      sunMul = 0.48;
+    } else if (weather === 'thunderstorm') {
+      fogDensity = 0.00018;
+      cloudOpacity = 0.96;
+      horizon.lerp(new THREE.Color(0x333c46), 0.78);
+      zenith.lerp(new THREE.Color(0x181f26), 0.82);
+      fogCol.copy(horizon);
+      sunMul = 0.34;
+    } else if (weather === 'fog') {
+      fogDensity = 0.00042;
+      cloudOpacity = 0.75;
+      horizon.lerp(new THREE.Color(0xc5ced4), 0.5);
+      fogCol.copy(horizon);
+      sunMul = 0.55;
+    } else if (weather === 'mist') {
+      fogDensity = 0.00022;
+      cloudOpacity = 0.62;
+      sunMul = 0.8;
+    } else if (weather === 'windy') {
+      fogDensity = 0.000062;
+      cloudOpacity = 0.68;
+      sunMul = 0.92;
+    }
+
+    const elevRad = (p.sunElevDeg * Math.PI) / 180;
+    const azimRad = (p.sunAzimDeg * Math.PI) / 180;
+    const sunDir = new THREE.Vector3(
+      Math.cos(elevRad) * Math.sin(azimRad),
+      Math.sin(elevRad),
+      -Math.cos(elevRad) * Math.cos(azimRad)
+    ).normalize();
+
+    skyUniforms.uZenith.value.copy(zenith);
+    skyUniforms.uHorizon.value.copy(horizon);
+    skyUniforms.uSunDir.value.copy(sunDir);
+    skyUniforms.uSunColor.value.setHex(p.sunColor);
+
+    baseSunIntensity = p.sunIntensity * sunMul;
+    sunLight.color.setHex(p.sunColor);
+    sunLight.intensity = baseSunIntensity;
+    hemiLight.color.setHex(p.hemiSky);
+    hemiLight.groundColor.setHex(p.hemiGround);
+    hemiLight.intensity = p.hemiIntensity * (0.75 + 0.25 * sunMul);
+
+    scene.fog = new THREE.FogExp2(fogCol.getHex(), fogDensity);
+    scene.background = fogCol;
+
+    cloudMat.opacity = cloudOpacity;
+    cloudMat.color.setHex(weather === 'thunderstorm' ? 0x5d6772 : time === 'night' ? 0x263242 : time === 'sunset' ? 0xf7b999 : 0xffffff);
+    starMat.opacity = weather === 'clear' || weather === 'windy' ? p.stars : p.stars * 0.2;
+    nightLightsGroup.visible = p.lightsOn || weather === 'fog' || weather === 'thunderstorm' || weather === 'rain';
+    rainPoints.visible = weather === 'rain' || weather === 'thunderstorm';
+  };
+
+  const updateDynamic = (_time: number, dt: number, aircraftPos: THREE.Vector3, weather: WeatherType) => {
+    // Keep sky dome & stars centered on camera/aircraft so horizon never shifts
+    skyMesh.position.copy(aircraftPos);
+    starsPoints.position.copy(aircraftPos);
+
+    // Move directional sun shadow frustum to follow player aircraft closely for crisp shadows
+    const p = SKY_PRESETS[currentTimePreset];
+    const elevRad = (p.sunElevDeg * Math.PI) / 180;
+    const azimRad = (p.sunAzimDeg * Math.PI) / 180;
+    sunLight.position.set(
+      aircraftPos.x + Math.cos(elevRad) * Math.sin(azimRad) * 1600,
+      aircraftPos.y + Math.sin(elevRad) * 1600,
+      aircraftPos.z - Math.cos(elevRad) * Math.cos(azimRad) * 1600
+    );
+    sunLight.target.position.copy(aircraftPos);
+
+    // Drift clouds gently with wind
+    const driftSpeed = weather === 'thunderstorm' ? 45 : weather === 'windy' ? 32 : 12;
+    for (let i = 0; i < cloudGroup.children.length; i++) {
+      const sp = cloudGroup.children[i];
+      sp.position.x += driftSpeed * dt;
+      if (sp.position.x > aircraftPos.x + 15000) sp.position.x -= 30000;
+      if (sp.position.x < aircraftPos.x - 15000) sp.position.x += 30000;
+      if (sp.position.z > aircraftPos.z + 15000) sp.position.z -= 30000;
+      if (sp.position.z < aircraftPos.z - 15000) sp.position.z += 30000;
+    }
+
+    // Rain streak fall centered around aircraft
+    if (rainPoints.visible) {
+      rainPoints.position.set(aircraftPos.x, aircraftPos.y, aircraftPos.z);
+      const posArr = rainGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < rainCount; i++) {
+        let py = posArr.getY(i) - 115 * dt;
+        if (py < -45) py = 95;
+        posArr.setY(i, py);
+      }
+      posArr.needsUpdate = true;
+    }
+
+    // Subtle lightning flash in thunderstorm
+    if (weather === 'thunderstorm') {
+      lightningTimer -= dt;
+      if (lightningTimer <= 0 && Math.random() < dt * 0.16) {
+        sunLight.intensity = 6.5;
+        lightningTimer = 0.14;
+      } else if (lightningTimer > 0) {
+        sunLight.intensity = 4.2;
+      } else {
+        sunLight.intensity += (baseSunIntensity - sunLight.intensity) * Math.min(1, dt * 8);
+      }
+    }
+
+    // Subtle river/ocean animated ripple drift
+    waterTex.offset.x += dt * 0.012;
+    waterTex.offset.y += dt * 0.007;
+    waterBump.offset.x += dt * 0.016;
+    waterBump.offset.y -= dt * 0.009;
+  };
+
+  applyEnvironment('morning', 'clear');
+
+  return {
+    group,
+    cloudGroup,
+    nightLightsGroup,
+    rainPoints,
+    skyMesh,
+    starsPoints,
+    sunLight,
+    hemiLight,
+    fillLight,
+    waterMat,
+    applyEnvironment,
+    updateDynamic,
+    dispose: () => {
+      scene.remove(group);
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}

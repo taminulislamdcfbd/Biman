@@ -1,0 +1,6 @@
+{
+  "name": "Bangladesh Flight Simulator",
+  "description": "Realistic 3D flight simulator across Bangladesh with 8 real airports, iconic landmarks, 14 aircraft, dynamic weather, live multiplayer, and exportable Godot 4.x Android project source.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
