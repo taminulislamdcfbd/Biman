@@ -3,7 +3,10 @@ import { AIRPORTS, CITIES, LANDMARKS, RIVERS } from '../data/airports';
 import { latLonToWorld } from './coords';
 import {
   createBuildingFacadeTexture,
+  createCityGroundTextures,
   createCloudTexture,
+  createGlassTowerTextures,
+  createResidentialFacadeTextures,
   createRunwayTexture,
   createTerrainTexture,
   createWaterTexture,
@@ -639,73 +642,331 @@ export function buildBangladeshWorld(scene: THREE.Scene, maxAnisotropy: number):
       hull.position.set(-55, 6, -40);
       lg.add(hull);
     } else if (lm.type === 'beach') {
-      // Cox's Bazar sandy golden shoreline strip
+      // Cox's Bazar sandy golden shoreline strip + scenic beachfront hotel skyline
       const sandMat = track(new THREE.MeshStandardMaterial({ color: 0xd9c291, roughness: 0.96 }));
-      const strip = new THREE.Mesh(track(new THREE.PlaneGeometry(160, 4200)), sandMat);
+      const strip = new THREE.Mesh(track(new THREE.PlaneGeometry(175, 4400)), sandMat);
       strip.rotation.x = -Math.PI / 2;
       strip.position.y = 0.85;
       lg.add(strip);
+
+      const hotelPal = [0xebe8e1, 0xd8cfc4, 0xc7d3dc, 0xe4dcd0];
+      for (let i = 0; i < 16; i++) {
+        const hm = track(
+          new THREE.MeshStandardMaterial({
+            color: hotelPal[i % hotelPal.length],
+            roughness: 0.55,
+            metalness: 0.12,
+          })
+        );
+        const hh = 24 + (i % 4) * 14;
+        const hotel = new THREE.Mesh(track(new THREE.BoxGeometry(36, hh, 58 + (i % 3) * 18)), hm);
+        hotel.position.set(145 + (i % 2) * 52, hh * 0.5, -1350 + i * 185);
+        hotel.castShadow = false;
+        hotel.receiveShadow = true;
+        lg.add(hotel);
+      }
     }
 
     group.add(lg);
   });
 
-  // ==================== 7. CITY SKYLINES & URBAN CLUSTERS (INSTANCED) ====================
+  // ==================== 7. REALISTIC BANGLADESH CITIES, SKYLINES & HIGHWAYS ====================
+  const glassMaps = createGlassTowerTextures(maxAnisotropy);
+  const resMaps = createResidentialFacadeTextures(maxAnisotropy);
+  const cityGroundMaps = createCityGroundTextures(maxAnisotropy);
+
+  track(glassMaps.map);
+  track(glassMaps.emissiveMap);
+  track(resMaps.map);
+  track(resMaps.emissiveMap);
+  track(cityGroundMaps.map);
+  track(cityGroundMaps.emissiveMap);
+  track(cityGroundMaps.alphaMap);
+
+  const glassTowerMat = track(
+    new THREE.MeshStandardMaterial({
+      map: glassMaps.map,
+      emissive: 0xffd394,
+      emissiveMap: glassMaps.emissiveMap,
+      emissiveIntensity: 0,
+      roughness: 0.22,
+      metalness: 0.68,
+    })
+  );
+  const resBldgMat = track(
+    new THREE.MeshStandardMaterial({
+      map: resMaps.map,
+      emissive: 0xffc67a,
+      emissiveMap: resMaps.emissiveMap,
+      emissiveIntensity: 0,
+      roughness: 0.84,
+      metalness: 0.08,
+    })
+  );
+  const roofMat = track(new THREE.MeshStandardMaterial({ color: 0x5c6469, roughness: 0.85, metalness: 0.2 }));
+  const cityGroundMat = track(
+    new THREE.MeshStandardMaterial({
+      map: cityGroundMaps.map,
+      emissive: 0xffc573,
+      emissiveMap: cityGroundMaps.emissiveMap,
+      emissiveIntensity: 0,
+      alphaMap: cityGroundMaps.alphaMap,
+      transparent: true,
+      roughness: 0.94,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+  const beaconMat = track(new THREE.MeshBasicMaterial({ color: 0xff3b30 }));
+  const streetGlowMat = track(new THREE.MeshBasicMaterial({ color: 0xffca7a }));
+  const roadAsphaltMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x262a2e,
+      roughness: 0.88,
+      metalness: 0.06,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+
+  // Helper: oriented runway exclusion so Gulshan/Banani sit next to Dhaka airport realistically without blocking runway!
+  const isNearRunwayCorridor = (bx: number, bz: number, padAlong: number, padCross: number): boolean => {
+    for (const ap of AIRPORTS) {
+      const apPos = latLonToWorld(ap.lat, ap.lon);
+      const dx = bx - apPos.x;
+      const dz = bz - apPos.z;
+      if (dx * dx + dz * dz > 3400 * 3400) continue;
+      const hRad = (ap.runwayHeadingDeg * Math.PI) / 180;
+      const cosH = Math.cos(hRad);
+      const sinH = Math.sin(hRad);
+      const along = Math.abs(dx * sinH - dz * cosH);
+      const cross = Math.abs(dx * cosH + dz * sinH);
+      if (along < ap.runwayLengthM * 0.54 + padAlong && cross < padCross) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Pre-build shared unit geometries for high-FPS instancing
   const bldgGeo = track(new THREE.BoxGeometry(1, 1, 1));
-  const bldgMatrices: THREE.Matrix4[] = [];
-  const bldgColors: THREE.Color[] = [];
+  const crownGeo = track(new THREE.BoxGeometry(1, 1, 1));
+  const beaconGeo = track(new THREE.SphereGeometry(2.4, 6, 6));
+  const cityLampGeo = track(new THREE.SphereGeometry(2.6, 5, 5));
+  const cityPadGeo = track(new THREE.PlaneGeometry(1, 1, 10, 10));
+  cityPadGeo.rotateX(-Math.PI / 2);
+
+  const glassMatrices: THREE.Matrix4[] = [];
+  const glassColors: THREE.Color[] = [];
+  const resMatrices: THREE.Matrix4[] = [];
+  const resColors: THREE.Color[] = [];
+  const crownMatrices: THREE.Matrix4[] = [];
+  const beaconMatrices: THREE.Matrix4[] = [];
+  const lampMatrices: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
-  const palette = [0xbcc4ca, 0x9aa4ad, 0xc7c2b8, 0x7e8d98, 0xd0d4d6, 0x6c7a85];
+
+  const glassPalette = [0xa8cbe2, 0x8bb6d1, 0xbcd4e4, 0x7aa3bf, 0xc9dce8, 0x829fb0];
+  const resPalette = [0xd8d3c8, 0xcfc4b4, 0xc8b29e, 0xd4cfc7, 0xadb5ba, 0xc5b8a8, 0xbec7be];
+
+  let citySeed = 2026;
+  const cRand = () => {
+    citySeed = (citySeed * 1664525 + 1013904223) % 4294967296;
+    return citySeed / 4294967296;
+  };
 
   CITIES.forEach((city) => {
     const p = latLonToWorld(city.lat, city.lon);
-    const count = city.size === 'major' ? (city.name === 'Dhaka' ? 140 : 75) : city.size === 'medium' ? 36 : 18;
-    const spread = city.size === 'major' ? 1400 : city.size === 'medium' ? 680 : 380;
+    const isDhaka = city.name === 'Dhaka';
+    const spread = isDhaka ? 2050 : city.size === 'major' ? 1480 : city.size === 'medium' ? 860 : 520;
+    const padSize = spread * 2.15;
+    const padY = getGroundHeight(p.x, p.z) + 0.55;
 
-    for (let i = 0; i < count; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const dist = Math.pow(Math.random(), 0.72) * spread;
-      const bx = p.x + Math.cos(ang) * dist;
-      const bz = p.z + Math.sin(ang) * dist;
-      // Avoid spawning inside airports
-      let tooCloseToAirport = false;
-      for (const ap of AIRPORTS) {
-        const apPos = latLonToWorld(ap.lat, ap.lon);
-        if (Math.hypot(bx - apPos.x, bz - apPos.z) < 1150) {
-          tooCloseToAirport = true;
-          break;
-        }
+    // Terrain-hugging urban street-grid ground apron blended seamlessly into green fields
+    const padGeo = track(cityPadGeo.clone());
+    const pAttr = padGeo.attributes.position as THREE.BufferAttribute;
+    for (let vi = 0; vi < pAttr.count; vi++) {
+      const wx = p.x + pAttr.getX(vi) * padSize;
+      const wz = p.z + pAttr.getZ(vi) * padSize;
+      pAttr.setX(vi, pAttr.getX(vi) * padSize);
+      pAttr.setZ(vi, pAttr.getZ(vi) * padSize);
+      pAttr.setY(vi, getGroundHeight(wx, wz) + 0.9);
+    }
+    padGeo.computeVertexNormals();
+    const pad = new THREE.Mesh(padGeo, cityGroundMat);
+    pad.position.set(p.x, 0, p.z);
+    pad.receiveShadow = true;
+    group.add(pad);
+
+    // Scenic urban lake (Hatirjheel) right inside central Dhaka
+    if (isDhaka) {
+      const hjGeo = track(new THREE.PlaneGeometry(460, 120));
+      hjGeo.rotateX(-Math.PI / 2);
+      const hj = new THREE.Mesh(hjGeo, waterMat);
+      hj.position.set(p.x - 10, padY + 0.25, p.z + 180);
+      hj.rotation.y = 0.28;
+      group.add(hj);
+
+      // Dhaka Elevated Expressway corridor connecting Hazrat Shahjalal (VGHS) into Dhaka CBD
+      const dacPos = latLonToWorld(23.8433, 90.3978);
+      const rx = (dacPos.x + p.x) * 0.5 + 185;
+      const rz = (dacPos.z + p.z) * 0.5;
+      const rLen = Math.hypot(p.x - dacPos.x, p.z - dacPos.z) + 650;
+      const expGeo = track(new THREE.BoxGeometry(28, 3.2, rLen));
+      const exp = new THREE.Mesh(expGeo, roadAsphaltMat);
+      exp.position.set(rx, padY + 7.5, rz);
+      exp.rotation.y = Math.atan2(p.x - dacPos.x, p.z - dacPos.z);
+      exp.receiveShadow = true;
+      group.add(exp);
+
+      // Glowing amber expressway lamps along the corridor at night
+      for (let s = -8; s <= 8; s++) {
+        const t = (s + 8) / 16;
+        const lx = THREE.MathUtils.lerp(dacPos.x + 220, p.x + 150, t);
+        const lz = THREE.MathUtils.lerp(dacPos.z, p.z, t);
+        dummy.position.set(lx, padY + 12.5, lz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        lampMatrices.push(dummy.matrix.clone());
       }
-      if (tooCloseToAirport) continue;
+    }
+
+    const totalCount = isDhaka ? 340 : city.size === 'major' ? 165 : city.size === 'medium' ? 78 : 34;
+    const gridYaw = isDhaka ? 0.08 : (cRand() - 0.5) * 0.35;
+    const cosG = Math.cos(gridYaw);
+    const sinG = Math.sin(gridYaw);
+
+    for (let i = 0; i < totalCount; i++) {
+      const ang = cRand() * Math.PI * 2;
+      const dist = Math.pow(cRand(), 0.72) * spread;
+      // Snap buildings loosely onto an urban avenue grid for realistic aerial blocks
+      const localX = Math.round((Math.cos(ang) * dist) / 56) * 56 + (cRand() - 0.5) * 14;
+      const localZ = Math.round((Math.sin(ang) * dist) / 56) * 56 + (cRand() - 0.5) * 14;
+      const bx = p.x + localX * cosG - localZ * sinG;
+      const bz = p.z + localX * sinG + localZ * cosG;
+
+      // Keep runways and approach paths strictly clear of skyscrapers!
+      if (isNearRunwayCorridor(bx, bz, 480, 480)) continue;
 
       const by = getGroundHeight(bx, bz);
-      const bw = 22 + Math.random() * 44;
-      const bd = 22 + Math.random() * 44;
-      const bh =
-        city.hasSkyline && dist < 480
-          ? 42 + Math.random() * 105
-          : 14 + Math.random() * (city.size === 'major' ? 52 : 26);
+      const isCore = dist < (isDhaka ? 760 : 480);
+      const isSkyscraper = city.hasSkyline && isCore && cRand() > (isDhaka ? 0.34 : 0.48);
 
-      dummy.position.set(bx, by + bh * 0.5 - 1, bz);
-      dummy.rotation.set(0, Math.random() * Math.PI, 0);
-      dummy.scale.set(bw, bh, bd);
-      dummy.updateMatrix();
-      bldgMatrices.push(dummy.matrix.clone());
-      bldgColors.push(new THREE.Color(palette[Math.floor(Math.random() * palette.length)]));
+      if (isSkyscraper) {
+        const bw = 26 + cRand() * 34;
+        const bd = 26 + cRand() * 34;
+        const bh = (isDhaka ? 65 : 52) + cRand() * (isDhaka ? 155 : 95);
+
+        dummy.position.set(bx, by + bh * 0.5 - 1, bz);
+        dummy.rotation.set(0, gridYaw + (cRand() > 0.5 ? Math.PI * 0.5 : 0), 0);
+        dummy.scale.set(bw, bh, bd);
+        dummy.updateMatrix();
+        glassMatrices.push(dummy.matrix.clone());
+        glassColors.push(new THREE.Color(glassPalette[Math.floor(cRand() * glassPalette.length)]));
+
+        // Stepped modern architectural penthouse crown on top of tall glass towers
+        const ch = 10 + cRand() * 20;
+        dummy.position.set(bx, by + bh + ch * 0.5 - 1.2, bz);
+        dummy.scale.set(bw * 0.68, ch, bd * 0.68);
+        dummy.updateMatrix();
+        crownMatrices.push(dummy.matrix.clone());
+
+        // Red aviation warning beacon atop tall Dhaka/Chattogram towers (visible at night/fog)
+        if (bh > 110) {
+          dummy.position.set(bx, by + bh + ch + 2, bz);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          beaconMatrices.push(dummy.matrix.clone());
+        }
+      } else {
+        const bw = 20 + cRand() * 34;
+        const bd = 18 + cRand() * 34;
+        const bh =
+          city.size === 'major'
+            ? 14 + cRand() * (isCore ? 56 : 30)
+            : 11 + cRand() * (city.size === 'medium' ? 28 : 18);
+
+        dummy.position.set(bx, by + bh * 0.5 - 1, bz);
+        dummy.rotation.set(0, gridYaw + (cRand() > 0.5 ? Math.PI * 0.5 : 0), 0);
+        dummy.scale.set(bw, bh, bd);
+        dummy.updateMatrix();
+        resMatrices.push(dummy.matrix.clone());
+        resColors.push(new THREE.Color(resPalette[Math.floor(cRand() * resPalette.length)]));
+
+        // Rooftop parapet / elevator core on mid-rise concrete blocks
+        if (bh > 24 && cRand() > 0.45) {
+          dummy.position.set(bx + (cRand() - 0.5) * 4, by + bh + 2.2, bz + (cRand() - 0.5) * 4);
+          dummy.scale.set(bw * 0.34, 5.2, bd * 0.34);
+          dummy.updateMatrix();
+          crownMatrices.push(dummy.matrix.clone());
+        }
+      }
+
+      // Sparse warm streetlamp dots around the city for night atmosphere
+      if (i % 7 === 0) {
+        dummy.position.set(bx + 18, by + 5.5, bz + 18);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        lampMatrices.push(dummy.matrix.clone());
+      }
     }
   });
 
-  const cityInst = new THREE.InstancedMesh(bldgGeo, towerMat, bldgMatrices.length);
-  bldgMatrices.forEach((m, i) => {
-    cityInst.setMatrixAt(i, m);
-    cityInst.setColorAt(i, bldgColors[i]);
-  });
-  cityInst.instanceMatrix.needsUpdate = true;
-  if (cityInst.instanceColor) cityInst.instanceColor.needsUpdate = true;
-  cityInst.computeBoundingSphere();
-  cityInst.castShadow = false;
-  cityInst.receiveShadow = true;
-  group.add(cityInst);
+  if (glassMatrices.length > 0) {
+    const glassInst = new THREE.InstancedMesh(bldgGeo, glassTowerMat, glassMatrices.length);
+    glassMatrices.forEach((m, i) => {
+      glassInst.setMatrixAt(i, m);
+      glassInst.setColorAt(i, glassColors[i]);
+    });
+    glassInst.instanceMatrix.needsUpdate = true;
+    if (glassInst.instanceColor) glassInst.instanceColor.needsUpdate = true;
+    glassInst.computeBoundingSphere();
+    glassInst.castShadow = false;
+    glassInst.receiveShadow = true;
+    group.add(glassInst);
+  }
+
+  if (resMatrices.length > 0) {
+    const resInst = new THREE.InstancedMesh(bldgGeo, resBldgMat, resMatrices.length);
+    resMatrices.forEach((m, i) => {
+      resInst.setMatrixAt(i, m);
+      resInst.setColorAt(i, resColors[i]);
+    });
+    resInst.instanceMatrix.needsUpdate = true;
+    if (resInst.instanceColor) resInst.instanceColor.needsUpdate = true;
+    resInst.computeBoundingSphere();
+    resInst.castShadow = false;
+    resInst.receiveShadow = true;
+    group.add(resInst);
+  }
+
+  if (crownMatrices.length > 0) {
+    const crownInst = new THREE.InstancedMesh(crownGeo, roofMat, crownMatrices.length);
+    crownMatrices.forEach((m, i) => crownInst.setMatrixAt(i, m));
+    crownInst.instanceMatrix.needsUpdate = true;
+    crownInst.computeBoundingSphere();
+    group.add(crownInst);
+  }
+
+  if (beaconMatrices.length > 0) {
+    const beaconInst = new THREE.InstancedMesh(beaconGeo, beaconMat, beaconMatrices.length);
+    beaconMatrices.forEach((m, i) => beaconInst.setMatrixAt(i, m));
+    beaconInst.instanceMatrix.needsUpdate = true;
+    beaconInst.computeBoundingSphere();
+    nightLightsGroup.add(beaconInst);
+  }
+
+  if (lampMatrices.length > 0) {
+    const lampInst = new THREE.InstancedMesh(cityLampGeo, streetGlowMat, lampMatrices.length);
+    lampMatrices.forEach((m, i) => lampInst.setMatrixAt(i, m));
+    lampInst.instanceMatrix.needsUpdate = true;
+    lampInst.computeBoundingSphere();
+    nightLightsGroup.add(lampInst);
+  }
 
   // ==================== 8. INSTANCED TREES & SUNDARBANS GROVES ====================
   const treeGeo = track(new THREE.ConeGeometry(16, 34, 6));
@@ -875,8 +1136,13 @@ export function buildBangladeshWorld(scene: THREE.Scene, maxAnisotropy: number):
     cloudMat.opacity = cloudOpacity;
     cloudMat.color.setHex(weather === 'thunderstorm' ? 0x5d6772 : time === 'night' ? 0x263242 : time === 'sunset' ? 0xf7b999 : 0xffffff);
     starMat.opacity = weather === 'clear' || weather === 'windy' ? p.stars : p.stars * 0.2;
-    nightLightsGroup.visible = p.lightsOn || weather === 'fog' || weather === 'thunderstorm' || weather === 'rain';
+    const lightsActive = p.lightsOn || weather === 'fog' || weather === 'thunderstorm' || weather === 'rain';
+    nightLightsGroup.visible = lightsActive;
     rainPoints.visible = weather === 'rain' || weather === 'thunderstorm';
+    const cityGlow = time === 'night' ? 1.35 : time === 'sunset' ? 0.72 : time === 'sunrise' ? 0.55 : lightsActive ? 0.42 : 0.0;
+    glassTowerMat.emissiveIntensity = cityGlow;
+    resBldgMat.emissiveIntensity = cityGlow * 0.88;
+    cityGroundMat.emissiveIntensity = time === 'night' ? 1.15 : time === 'sunset' ? 0.55 : time === 'sunrise' ? 0.35 : 0.0;
   };
 
   const updateDynamic = (_time: number, dt: number, aircraftPos: THREE.Vector3, weather: WeatherType) => {

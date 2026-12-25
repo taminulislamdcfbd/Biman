@@ -30,9 +30,9 @@ export const GodotExportModal: React.FC<GodotExportModalProps> = ({ onClose }) =
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-400/15 px-6 py-4">
           <div>
-            <h2 className="font-display text-2xl font-bold text-white">Godot 4.x &amp; Android APK Project Source</h2>
+            <h2 className="font-display text-2xl font-bold text-white">Android APK ও Godot 4.x প্রজেক্ট</h2>
             <div className="text-xs text-slate-400">
-              Complete export-ready repository including GDScript physics, airports JSON, SQL schema, and GitHub Actions APK workflow.
+              এই রিপো সরাসরি GitHub-এ পুশ করলেই Actions ট্যাবে স্বয়ংক্রিয়ভাবে Android APK তৈরি হবে (Capacitor + Gradle)। নিচে Godot 4.x সোর্স প্যাকও রয়েছে।
             </div>
           </div>
           <div className="flex items-center gap-2">

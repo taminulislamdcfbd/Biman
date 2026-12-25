@@ -503,6 +503,308 @@ export function createBuildingFacadeTexture(
   return tex;
 }
 
+/** High-detail modern glass skyscraper curtain-wall PBR texture + warm night emissive window map */
+export function createGlassTowerTextures(maxAnisotropy: number): {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+} {
+  const w = 512;
+  const h = 512;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  const ec = document.createElement('canvas');
+  ec.width = w;
+  ec.height = h;
+  const eCtx = ec.getContext('2d')!;
+
+  // Cool architectural tinted glass base
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#5a7f99');
+  grad.addColorStop(0.5, '#355670');
+  grad.addColorStop(1, '#243c4f');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, w, h);
+
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  const rows = 20;
+  const cols = 10;
+  const cw = w / cols;
+  const ch = h / rows;
+
+  for (let r = 0; r < rows; r++) {
+    // Aluminum floor spandrel band
+    ctx.fillStyle = '#8094a3';
+    ctx.fillRect(0, r * ch, w, 4.5);
+
+    const floorLit = rand() > 0.32;
+    for (let col = 0; col < cols; col++) {
+      const rnd = rand();
+      const wx = col * cw + 3;
+      const wy = r * ch + 5.5;
+      const ww = cw - 6;
+      const wh = ch - 7;
+
+      // Subtle sky reflection sheen variation per window pane
+      ctx.fillStyle =
+        rnd > 0.8 ? '#93bad4' : rnd > 0.45 ? '#2b4a62' : '#1b3142';
+      ctx.fillRect(wx, wy, ww, wh);
+
+      // Diagonal glass glare highlight
+      if (rnd > 0.65) {
+        ctx.fillStyle = 'rgba(210, 234, 250, 0.2)';
+        ctx.fillRect(wx, wy, ww * 0.35, wh);
+      }
+
+      // Warm/cool illuminated office windows for sunset & night skyline glow
+      if (floorLit && rnd > 0.48) {
+        eCtx.fillStyle = rnd > 0.82 ? '#ffe5ad' : rnd > 0.62 ? '#ffd080' : '#a8d6f5';
+        eCtx.globalAlpha = 0.5 + rand() * 0.5;
+        eCtx.fillRect(wx + 1, wy + 1, ww - 2, wh - 2);
+      }
+    }
+  }
+  eCtx.globalAlpha = 1;
+
+  // Vertical mullions
+  ctx.fillStyle = 'rgba(22, 34, 46, 0.72)';
+  for (let col = 0; col <= cols; col++) {
+    ctx.fillRect(col * cw - 1.5, 0, 3, h);
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAnisotropy;
+
+  const emissiveMap = new THREE.CanvasTexture(ec);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.wrapS = THREE.RepeatWrapping;
+  emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.anisotropy = maxAnisotropy;
+
+  return { map, emissiveMap };
+}
+
+/** Authentic South Asian / Dhaka residential & mixed-use concrete apartment block facade + night glow */
+export function createResidentialFacadeTextures(maxAnisotropy: number): {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+} {
+  const w = 512;
+  const h = 512;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  const ec = document.createElement('canvas');
+  ec.width = w;
+  ec.height = h;
+  const eCtx = ec.getContext('2d')!;
+
+  // Clean neutral stucco concrete so instanceColor tints realistic cream, terracotta, sage & grey
+  ctx.fillStyle = '#d4d0c8';
+  ctx.fillRect(0, 0, w, h);
+
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, w, h);
+
+  let seed = 9001;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  const rows = 10;
+  const cols = 6;
+  const cw = w / cols;
+  const ch = h / rows;
+
+  for (let r = 0; r < rows; r++) {
+    // Horizontal concrete balcony ledge shadow
+    ctx.fillStyle = 'rgba(72, 68, 62, 0.35)';
+    ctx.fillRect(0, r * ch, w, 5);
+    ctx.fillStyle = 'rgba(255, 252, 245, 0.32)';
+    ctx.fillRect(0, r * ch + 5, w, 3);
+
+    for (let col = 0; col < cols; col++) {
+      const rnd = rand();
+      const bx = col * cw + 8;
+      const by = r * ch + 11;
+      const bw = cw - 16;
+      const bh = ch - 18;
+
+      // Recessed balcony / window opening
+      ctx.fillStyle = rnd > 0.35 ? '#263038' : '#3a4247';
+      ctx.fillRect(bx, by, bw, bh);
+
+      // Subtle window frame / railing line
+      ctx.fillStyle = 'rgba(185, 180, 170, 0.65)';
+      ctx.fillRect(bx, by + bh * 0.68, bw, 3);
+
+      // Warm lit apartment rooms at night
+      if (rnd > 0.56) {
+        eCtx.fillStyle = rnd > 0.8 ? '#ffe2a3' : '#ffc875';
+        eCtx.globalAlpha = 0.45 + rand() * 0.5;
+        eCtx.fillRect(bx + 2, by + 2, bw - 4, bh * 0.65);
+      }
+    }
+  }
+  eCtx.globalAlpha = 1;
+
+  // Fine plaster weathering grain
+  ctx.fillStyle = 'rgba(0,0,0,0.045)';
+  for (let i = 0; i < 3500; i++) {
+    ctx.fillRect(rand() * w, rand() * h, 2, 2);
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAnisotropy;
+
+  const emissiveMap = new THREE.CanvasTexture(ec);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.wrapS = THREE.RepeatWrapping;
+  emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.anisotropy = maxAnisotropy;
+
+  return { map, emissiveMap };
+}
+
+/** Realistic aerial urban street-grid ground map with boulevards, city blocks, parks, rooftops & night streetlights */
+export function createCityGroundTextures(maxAnisotropy: number): {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+  alphaMap: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+
+  const ec = document.createElement('canvas');
+  ec.width = size;
+  ec.height = size;
+  const eCtx = ec.getContext('2d')!;
+
+  const ac = document.createElement('canvas');
+  ac.width = size;
+  ac.height = size;
+  const aCtx = ac.getContext('2d')!;
+
+  // Urban concrete/asphalt apron base
+  ctx.fillStyle = '#474c48';
+  ctx.fillRect(0, 0, size, size);
+
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, size, size);
+
+  // Smooth circular radial edge fade so cities blend seamlessly into green delta fields
+  const radGrad = aCtx.createRadialGradient(size / 2, size / 2, size * 0.18, size / 2, size / 2, size * 0.49);
+  radGrad.addColorStop(0, '#ffffff');
+  radGrad.addColorStop(0.68, '#d8d8d8');
+  radGrad.addColorStop(1, '#000000');
+  aCtx.fillStyle = radGrad;
+  aCtx.fillRect(0, 0, size, size);
+
+  let seed = 7717;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  // City blocks with rooftops & tiny parks
+  const step = 32;
+  for (let gx = 0; gx < size; gx += step) {
+    for (let gy = 0; gy < size; gy += step) {
+      const dist = Math.hypot(gx + step / 2 - size / 2, gy + step / 2 - size / 2) / (size / 2);
+      if (dist > 0.96) continue;
+
+      const isPark = rand() > 0.84;
+      if (isPark) {
+        ctx.fillStyle = '#334d2c';
+        ctx.fillRect(gx + 3, gy + 3, step - 6, step - 6);
+      } else {
+        ctx.fillStyle = rand() > 0.5 ? '#595d5a' : '#63615c';
+        ctx.fillRect(gx + 3, gy + 3, step - 6, step - 6);
+        // Micro low-rise rooftop specks inside block
+        for (let b = 0; b < 6; b++) {
+          const rx = gx + 4 + rand() * (step - 13);
+          const ry = gy + 4 + rand() * (step - 13);
+          const rw = 4 + rand() * 6;
+          const rh = 4 + rand() * 6;
+          const roofPal = ['#8c8982', '#73797d', '#9e8d7e', '#63686c', '#a3a5a1'];
+          ctx.fillStyle = roofPal[Math.floor(rand() * roofPal.length)];
+          ctx.fillRect(rx, ry, rw, rh);
+        }
+      }
+
+      // Main asphalt roads
+      ctx.fillStyle = '#2d3135';
+      ctx.fillRect(gx, gy, step, 3);
+      ctx.fillRect(gx, gy, 3, step);
+
+      // Night streetlights along roads & subtle warm urban glow
+      if (dist < 0.82) {
+        eCtx.fillStyle = '#ffbc6b';
+        eCtx.globalAlpha = (1 - dist) * 0.72;
+        eCtx.fillRect(gx, gy + 0.5, step, 1.8);
+        eCtx.fillRect(gx + 0.5, gy, 1.8, step);
+        if (rand() > 0.35) {
+          eCtx.fillStyle = '#ffdb99';
+          eCtx.globalAlpha = (1 - dist) * 0.45;
+          eCtx.fillRect(gx + 6 + rand() * 14, gy + 6 + rand() * 14, 3, 3);
+        }
+      }
+    }
+  }
+  eCtx.globalAlpha = 1;
+
+  // Major cross-city expressway arteries with yellow dashed centerlines
+  [size * 0.25, size * 0.5, size * 0.75].forEach((pos) => {
+    ctx.fillStyle = '#23272b';
+    ctx.fillRect(0, pos - 4, size, 8);
+    ctx.fillRect(pos - 4, 0, 8, size);
+    ctx.fillStyle = '#d4b468';
+    for (let d = 0; d < size; d += 14) {
+      ctx.fillRect(d, pos - 0.6, 6, 1.2);
+      ctx.fillRect(pos - 0.6, d, 1.2, 6);
+    }
+    eCtx.fillStyle = '#ffd27d';
+    eCtx.globalAlpha = 0.85;
+    eCtx.fillRect(0, pos - 2, size, 4);
+    eCtx.fillRect(pos - 2, 0, 4, size);
+  });
+  eCtx.globalAlpha = 1;
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = maxAnisotropy;
+
+  const emissiveMap = new THREE.CanvasTexture(ec);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.anisotropy = maxAnisotropy;
+
+  const alphaMap = new THREE.CanvasTexture(ac);
+
+  return { map, emissiveMap, alphaMap };
+}
+
 /** Realistic water ripple color + bump normal map for shimmering Bay of Bengal & Padma River */
 export function createWaterTexture(maxAnisotropy: number): {
   map: THREE.CanvasTexture;

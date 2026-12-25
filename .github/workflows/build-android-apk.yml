@@ -1,0 +1,146 @@
+name: Build Bangladesh Flight Simulator Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build Android APK (Capacitor + Gradle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install web dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps
+          fi
+
+      - name: Build production web app (dist/)
+        run: npm run build
+
+      - name: Install Capacitor & scaffold Android project
+        run: |
+          npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Configure Landscape Fullscreen & WebGL Hardware Acceleration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest_path.read_text(encoding="utf-8")
+
+          # Ensure hardware acceleration for smooth 3D WebGL rendering
+          if 'android:hardwareAccelerated=' not in text:
+              text = text.replace(
+                  '<application',
+                  '<application\n        android:hardwareAccelerated="true"',
+                  1
+              )
+
+          # Force wide landscape orientation for cockpit flight controls
+          if 'android:screenOrientation=' not in text:
+              text = text.replace(
+                  '<activity',
+                  '<activity\n            android:screenOrientation="sensorLandscape"',
+                  1
+              )
+          else:
+              text = re.sub(
+                  r'android:screenOrientation="[^"]*"',
+                  'android:screenOrientation="sensorLandscape"',
+                  text,
+                  count=1
+              )
+
+          # Ensure INTERNET permission is present
+          if 'android.permission.INTERNET' not in text:
+              text = text.replace(
+                  '<application',
+                  '<uses-permission android:name="android.permission.INTERNET" />\n    <application',
+                  1
+              )
+
+          manifest_path.write_text(text, encoding="utf-8")
+          print("Patched AndroidManifest.xml successfully.")
+
+          # Keep screen awake & immersive sticky fullscreen inside MainActivity.java
+          java_files = list(Path("android/app/src/main/java").rglob("MainActivity.java"))
+          if java_files:
+              ma = java_files[0]
+              code = ma.read_text(encoding="utf-8")
+              if 'SYSTEM_UI_FLAG_IMMERSIVE_STICKY' not in code:
+                  helper = """
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {
+                      android.view.View decorView = getWindow().getDecorView();
+                      decorView.setSystemUiVisibility(
+                          android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                          | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                          | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                          | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                          | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                          | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                      );
+                      getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  }
+              }
+          }
+          """
+                  idx = code.rfind("}")
+                  if idx != -1:
+                      code = code[:idx] + helper
+                      ma.write_text(code, encoding="utf-8")
+                      print("Patched MainActivity.java for immersive landscape fullscreen.")
+          PY
+
+      - name: Build Debug APK with Gradle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename APK output
+        run: |
+          mkdir -p out-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk out-apk/Bangladesh-Flight-Simulator.apk
+          ls -lh out-apk/
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bangladesh-Flight-Simulator-APK
+          path: out-apk/Bangladesh-Flight-Simulator.apk
+          retention-days: 30
